@@ -1,0 +1,11 @@
+{
+  "name": "project-ap",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Alan Peer (AP): BringIT's operations assistant. Backend core logic.",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --test tests/*.test.ts"
+  }
+}
