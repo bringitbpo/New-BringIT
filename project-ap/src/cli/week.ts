@@ -1,9 +1,11 @@
-// Usage: npm run week -- <folder> --from 2026-11-30 --to 2026-12-06
+// Usage: npm run week -- <folder> --from 2026-11-30 [--to 2026-12-06] [--report]
+// --report also prints each store's weekly report draft and what it still needs.
 // Reads the week's reports and prints what AP found per store, then every flag.
 
 import { readWeekFolder } from '../intake/week-folder.ts';
 import { addDays } from '../dates.ts';
 import { formatCents } from '../money.ts';
+import { draftStoreWeek } from '../weekly-draft.ts';
 
 const args = process.argv.slice(2);
 const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
@@ -39,3 +41,11 @@ for (const s of week.stores) {
 console.log('Legend: ✓ report with sales · no report  0 $0 sales  − negative\n');
 console.log(`Flags (${week.flags.length}):`);
 for (const f of week.flags) console.log(`  [${f.severity}] ${f.message}`);
+
+if (args.includes('--report')) {
+  for (const s of week.stores) {
+    const d = draftStoreWeek(s, from, to);
+    console.log(`\n${'-'.repeat(50)}\n${d.text}`);
+    if (d.missing.length) console.log(`\nStill needed: ${d.missing.join(', ')}`);
+  }
+}

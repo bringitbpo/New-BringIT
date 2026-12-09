@@ -16,7 +16,8 @@ npm test
 npm run week -- "<week folder>" --from 2026-11-30
 ```
 
-`npm run week` reads one week's folder of reports and prints, per store, what AP found plus every flag.
+`npm run week` reads one week's folder of reports and prints, per store, what AP found, a day-by-day channel grid
+and every flag. Add `--report` for each store's weekly report draft.
 
 ## How it works
 1. **Read** each file (`src/ingest/`): CSV, Excel (.xls files that are really .xlsx), PDF via pdftotext.
@@ -45,6 +46,8 @@ File names start with the store code: BT Bartow, TB Turnbull, HB Howard Beach, S
 | `card-deposits.ts` | Shift4: a batch every day (spots late or combined batches), slow deposits, duplicates, vs. POS card sales |
 | `third-party.ts` | Cancellations, missing/incorrect orders, error charges, promotions, fee %, platform vs. POS sales |
 | `daily-channels.ts` | Every store, every day: each revenue channel has a report and positive sales |
+| `paid-outs.ts` | Paid-out vouchers vs. receipts: missing receipts, card-paid receipts, self-approved; food cash for the weekly report |
+| `weekly-draft.ts` | Fills each store's weekly report from the week's files and lists what's still missing |
 | `labor.ts` | Weekly labor cost: cash vs. payroll, 1.5x overtime over 40h, NY extra hour for days over 10h |
 | `store-weekly-report.ts` | Fahad's weekly report: Focus/Toast sales, CSC/WP food cost %, labor % |
 | `bills.ts` | Bill reminders and unpaid bills |
@@ -61,6 +64,7 @@ File names start with the store code: BT Bartow, TB Turnbull, HB Howard Beach, S
 - Daily: every channel must have numbers and they must be positive. Platform vs. POS sales matching is not needed.
 - Labor: cash employees get their hourly rate for every hour (no overtime premium). Payroll employees get 1.5x over
   40 hours a week, and in NY stores (BT, TB, HB, ST) one extra hour for each day worked over 10 hours.
+  The extra hour is paid at the employee's own rate and is not overtime. Overtime hours will come from the labor report.
 
 ## Tests
 Tests use made-up files with the same layout as the real reports (`tests/fixtures/`). No real store or customer data is stored here.
