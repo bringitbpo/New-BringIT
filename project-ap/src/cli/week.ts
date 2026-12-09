@@ -45,6 +45,7 @@ for (const f of week.flags) console.log(`  [${f.severity}] ${f.message}`);
 if (args.includes('--report')) {
   for (const s of week.stores) {
     const d = draftStoreWeek(s, from, to);
+    if (d.result.netSalesCents === 0 && d.input.foodCost.sygmaCents === 0 && d.input.foodCost.pfgCents === 0) continue;
     console.log(`\n${'-'.repeat(50)}\n${d.text}`);
     if (d.missing.length) console.log(`\nStill needed: ${d.missing.join(', ')}`);
   }

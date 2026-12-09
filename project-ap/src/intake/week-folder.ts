@@ -4,7 +4,7 @@
 
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { type ISODate, inRange, shortDate } from '../dates.ts';
+import { type ISODate, eachDay, inRange, shortDate } from '../dates.ts';
 import { type Cents, sumCents } from '../money.ts';
 import type { Flag, Severity } from '../flags.ts';
 import { STORES } from '../config/stores.ts';
@@ -17,11 +17,14 @@ import { parseSygma, type VendorInvoice } from '../parsers/sygma.ts';
 import { parsePfg } from '../parsers/pfg.ts';
 import { parseFocusNetSales, type FocusSales } from '../parsers/focus.ts';
 import type { PlatformDay } from '../parsers/types.ts';
+import { parseFocusDaily, type FocusDaily } from '../parsers/focus-daily.ts';
+import { parseToastSummary, type ToastSummary } from '../parsers/toast-summary.ts';
+import { checkFocusDaily, checkToastSummary, focusFoodPaidOutCents } from '../pos-checks.ts';
 import { checkThirdParty, type PlatformTotal } from '../third-party.ts';
 import { checkCardDeposits } from '../card-deposits.ts';
-import { checkDailyChannels, type ChannelDay, type ChannelGrid } from '../daily-channels.ts';
+import { checkDailyChannels, dayList, type ChannelDay, type ChannelGrid } from '../daily-channels.ts';
 
-export type FileKind = 'doordash' | 'ubereats' | 'grubhub' | 'shift4' | 'sygma' | 'pfg' | 'focus';
+export type FileKind = 'doordash' | 'ubereats' | 'grubhub' | 'shift4' | 'sygma' | 'pfg' | 'focus' | 'focusDaily' | 'toast';
 
 const PATTERNS: [FileKind, RegExp][] = [
   ['doordash', /^([A-Z]{2})_DD_SALES_REPORT/i],
@@ -31,6 +34,8 @@ const PATTERNS: [FileKind, RegExp][] = [
   ['sygma', /^([A-Z]{2})_SYGMA_Food_Cost/i],
   ['pfg', /^([A-Z]{2})_PFG_Food_Cost/i],
   ['focus', /Net_Sales_By_Concept/i],
+  ['focusDaily', /(?:^|[-_ ])FOCUS_([A-Z]{2})_.*daily/i],
+  ['toast', /(?:^|[-_ ])Toast_([A-Z]{2})_SalesSummary/i],
 ];
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
@@ -76,6 +81,12 @@ export interface StoreWeekData {
   cardBatches: number;
   platforms: PlatformTotal[];
   channels: ChannelGrid;
+  /** Focus Daily Sales Report covering exactly this period (preferred source of Focus net sales). */
+  focusDaily?: FocusDaily;
+  /** Toast Sales Summary covering exactly this period. */
+  toast?: ToastSummary;
+  /** Food paid-outs (Groceries, Pickup Cash) from the Focus daily report. */
+  foodPaidOutCents?: Cents;
 }
 
 export interface WeekIntake {
@@ -95,6 +106,8 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
   const deposits: CardDeposit[] = [];
   const invoices: VendorInvoice[] = [];
   const focus: FocusSales[] = [];
+  const focusDaily: FocusDaily[] = [];
+  const toast: ToastSummary[] = [];
 
   for (const path of await listFiles(dir)) {
     const file = basename(path);
@@ -132,6 +145,13 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
         r.data.forEach((d) => mismatch(d.store, `PFG invoice ${d.invoiceNumber}`));
         invoices.push(...r.data);
         result = r;
+      } else if (hit.kind === 'focusDaily' || hit.kind === 'toast') {
+        const text = await readFile(path, 'utf8');
+        const r = hit.kind === 'focusDaily' ? parseFocusDaily(text) : parseToastSummary(text);
+        mismatch(r.data.store, hit.kind === 'focusDaily' ? 'Focus sales' : 'Toast sales');
+        if (hit.kind === 'focusDaily') { focusDaily.push(r.data as FocusDaily); flags.push(...checkFocusDaily(r.data as FocusDaily)); }
+        else { toast.push(r.data as ToastSummary); flags.push(...checkToastSummary(r.data as ToastSummary)); }
+        result = r;
       } else {
         const r = parseFocusNetSales((await pdfLines(path)).flat());
         focus.push(...r.data);
@@ -149,7 +169,20 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
   const tp = checkThirdParty(platformDays.filter((d) => !d.date || inRange(d.date, from, to)));
   flags.push(...tp.flags);
 
+  const exact = <T extends { store?: string; from: ISODate; to: ISODate }>(list: T[], store: string) =>
+    list.find((x) => x.store === store && x.from === from && x.to === to);
+  for (const s of STORES) {
+    for (const [label, list] of [['Focus', focusDaily], ['Toast', toast]] as const) {
+      for (const x of list.filter((y) => y.store === s.code && !(y.from === from && y.to === to))) {
+        flags.push({ severity: 'important', code: 'pos_period_mismatch', store: s.code,
+          message: `${s.code}: ${label} report covers ${dayList(eachDay(x.from, x.to))}, not ${dayList(eachDay(from, to))}. It wasn't used in the report; run it for the same dates.` });
+      }
+    }
+  }
+
   const channelDays: ChannelDay[] = [
+    ...focusDaily.filter((f) => f.store && f.from === f.to).map((f) => ({ store: f.store!, channel: 'Focus' as const, date: f.from, cents: f.netSalesCents })),
+    ...toast.filter((t) => t.store && t.from === t.to).map((t) => ({ store: t.store!, channel: 'Toast' as const, date: t.from, cents: t.netSalesCents })),
     ...platformDays.filter((d) => d.store && d.date).map((d) => ({ store: d.store!, channel: d.platform, date: d.date!, cents: d.salesCents })),
     ...deposits.filter((d) => d.store).map((d) => ({ store: d.store!, channel: 'Shift4' as const, date: d.batchDate, cents: d.cents })),
   ];
@@ -169,7 +202,7 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
       if (!named) flags.push({ severity: 'important', code: 'invoice_file_missing', store: s.code,
         message: `${s.code}: no ${vendor} food cost file for ${shortDate(from)} to ${shortDate(to)}.` });
     }
-    if (!thisYear) flags.push({ severity: 'important', code: 'focus_missing', store: s.code,
+    if (!thisYear && !exact(focusDaily, s.code)) flags.push({ severity: 'important', code: 'focus_missing', store: s.code,
       message: `${s.code}: no Focus net sales for ${shortDate(from)} to ${shortDate(to)}.` });
     return {
       store: s.code, name: s.name, brands: s.brands,
@@ -179,6 +212,9 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
       cardDepositedCents: card?.depositedCents ?? 0, cardBatches: card?.batches ?? 0,
       platforms: tp.totals.filter((t) => t.store === s.code),
       channels: daily.grid,
+      focusDaily: exact(focusDaily, s.code),
+      toast: exact(toast, s.code),
+      foodPaidOutCents: (() => { const f = exact(focusDaily, s.code); return f ? focusFoodPaidOutCents(f) : undefined; })(),
     };
   });
 

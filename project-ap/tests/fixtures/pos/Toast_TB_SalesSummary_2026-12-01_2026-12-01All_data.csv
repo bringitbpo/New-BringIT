@@ -1,0 +1,38 @@
+SalesSummary_2026-12-01_2026-12-01,,,,,,,,,,,
+S-906-S-906 Bronx Turnbull-Wetzel's Pretzels,,,,,,,,,,,
+,,,,,,,,,,,
+Revenue summary,,,,,,,,,,,
+Net sales,400,,,,,,,,,,
+Tax amount,35.5,,,,,,,,,,
+Deferred (other),0,,,,,,,,,,
+deferredTaxAmount,0,,,,,,,,,,
+Total,435.5,,,,,,,,,,
+,,,,,,,,,,,
+Net sales summary,,,,,,,,,,,
+Gross sales,410,,,,,,,,,,
+Sales discounts,-10,,,,,,,,,,
+Sales refunds,0,,,,,,,,,,
+Net sales,400,,,,,,,,,,
+,,,,,,,,,,,
+Service mode summary,,,,,,,,,,,
+Total orders,40,40,,,,,,,,,
+,,,,,,,,,,,
+Payments summary,,,,,,,,,,,
+Payment type,Payment sub type,Count,Amount,Tips,Grat,Tax amount,Refunds,Tip refunds,Legacy tips,Total,Tips/Grat %
+Cash,,10,100,0,0,8.88,0,0,0,100,0
+Credit/debit,,25,300,0,0,26.62,0,0,0,300,0
+Other,,2,25.5,0,0,0,0,0,0,25.5,0
+Other,Online Payment - DoorDash,2,25.5,0,0,0,0,0,0,25.5,0
+Total,,37,425.5,0,0,35.5,0,0,0,425.5,0
+,,,,,,,,,,,
+Unpaid orders summary,,,,,,,,,,,
+Unpaid amount,10,,,,,,,,,,
+,,,,,,,,,,,
+Void summary,,,,,,,,,,,
+Void amount,0,,,,,,,,,,
+Void order count,0,,,,,,,,,,
+,,,,,,,,,,,
+Cash summary,,,,,,,,,,,
+Cash overage/shortage,0,,,,,,,,,,
+Expected deposit,100,,,,,,,,,,
+Actual deposit,95,,,,,,,,,,

@@ -11,6 +11,7 @@
 import { type Cents, formatCents } from './money.ts';
 
 export interface StoreWeekInput {
+  /** ISO week number; 0 for a period that isn't one Monday–Sunday week (printed as "Period"). */
   week: number;
   /** Shown as written, e.g. "11/30/2026" and "12/06/26". */
   fromLabel: string;
@@ -73,14 +74,15 @@ const signed = (c: Cents) => (c >= 0 ? `+${formatCents(c)}` : formatCents(c));
 
 /** The report as text, ready to paste or send. */
 export function formatStoreWeek(i: StoreWeekInput, r: StoreWeekResult = calcStoreWeek(i)): string {
+  const unit = i.week > 0 ? 'week' : 'period';
   return [
-    `Week#${i.week} (${i.fromLabel} to ${i.toLabel}) Store: ${i.store}`,
+    `${i.week > 0 ? `Week#${i.week}` : 'Period'} (${i.fromLabel} to ${i.toLabel}) Store: ${i.store}`,
     '',
-    `This week's Net sales: ${formatCents(r.netSalesCents)}`,
+    `This ${unit}'s Net sales: ${formatCents(r.netSalesCents)}`,
     `* Focus: ${formatCents(i.sales.focusCents)}`,
     `* Toast: ${formatCents(i.sales.toastCents)}`,
     '',
-    `LY same week Net Sales: ${formatCents(r.lastYearNetSalesCents)}`,
+    `LY same ${unit} Net Sales: ${formatCents(r.lastYearNetSalesCents)}`,
     `* Focus: ${formatCents(i.lastYear.focusCents)}`,
     `* Toast: ${formatCents(i.lastYear.toastCents)}`,
     '',

@@ -37,6 +37,8 @@ File names start with the store code: BT Bartow, TB Turnbull, HB Howard Beach, S
 | Shift4 card deposits (Excel) | `BT_SHIFT4_DEPOSIT_REPORT 1-2 DEC.xls` | `parsers/shift4.ts` |
 | Sygma invoices (Excel) | `BT_SYGMA_Food_Cost 30-Nov to 6-Dec.xls` | `parsers/sygma.ts` |
 | PFG invoice (PDF) | `TB_PFG_Food_Cost 30-Nov to 6-Dec.pdf` | `parsers/pfg.ts` |
+| Focus Daily Sales Report (CSV, any date range) | `FOCUS_TB_31OCT_TO_30NOV_dailysales.csv` | `parsers/focus-daily.ts` |
+| Toast Sales Summary (CSV, any date range) | `Toast_TB_SalesSummary_2026-11-01_2026-11-30All_data.csv` | `parsers/toast-summary.ts` |
 | Focus Net Sales by Concept (PDF) | `30-Nov to 6- Dec 2026 Net_Sales_By_Concept.pdf` | `parsers/focus.ts` |
 
 ## Checks
@@ -46,6 +48,7 @@ File names start with the store code: BT Bartow, TB Turnbull, HB Howard Beach, S
 | `card-deposits.ts` | Shift4: a batch every day (spots late or combined batches), slow deposits, duplicates, vs. POS card sales |
 | `third-party.ts` | Cancellations, missing/incorrect orders, error charges, promotions, fee %, platform vs. POS sales |
 | `daily-channels.ts` | Every store, every day: each revenue channel has a report and positive sales |
+| `pos-checks.ts` | Focus: net cash math, paid-out categories, cash deposit entered / over-short, Wetzel's items rung in Focus. Toast: payments add up, unpaid orders, deposit entered / over-short, voids. Both reports must cover the same dates |
 | `paid-outs.ts` | Paid-out vouchers vs. receipts: missing receipts, card-paid receipts, self-approved; food cash for the weekly report |
 | `weekly-draft.ts` | Fills each store's weekly report from the week's files and lists what's still missing |
 | `labor.ts` | Weekly labor cost: cash vs. payroll, 1.5x overtime over 40h, NY extra hour for days over 10h |
@@ -61,6 +64,8 @@ File names start with the store code: BT Bartow, TB Turnbull, HB Howard Beach, S
 ## Rules from Fahad
 - Food cost = everything paid on a food invoice (tax, fuel surcharges, deposits, minimum-order fees included).
 - Cold Stone (CSC) food cost % uses Focus sales; Wetzel's (WP) uses Toast sales.
+- Focus net sales = "Net Sales" in the Focus Daily Sales Report; Toast net sales = "Net sales" in the Toast Sales Summary.
+  These are preferred over the Net Sales by Concept PDF. Food cost cash = Focus paid-outs in Groceries + Pickup Cash.
 - Daily: every channel must have numbers and they must be positive. Platform vs. POS sales matching is not needed.
 - Labor: cash employees get their hourly rate for every hour (no overtime premium). Payroll employees get 1.5x over
   40 hours a week, and in NY stores (BT, TB, HB, ST) one extra hour for each day worked over 10 hours.

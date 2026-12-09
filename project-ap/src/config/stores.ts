@@ -40,9 +40,11 @@ export function storeByCode(code: string): StoreConfig | undefined {
   return STORES.find((s) => s.code === code.toUpperCase());
 }
 
+/** Finds a store by any of its IDs. Hyphens are ignored, so "S-906" and "S906" match. */
 export function storeByNumber(n: string): StoreConfig | undefined {
-  const id = n.trim();
-  return STORES.find((s) => s.cscStoreNumber === id || s.wpIds.includes(id) || s.shift4MerchantIds.includes(id));
+  const norm = (x: string) => x.trim().replace(/-/g, '').toUpperCase();
+  const id = norm(n);
+  return STORES.find((s) => [s.cscStoreNumber, ...s.wpIds, ...s.shift4MerchantIds].some((x) => norm(x) === id));
 }
 
 /** Matches a platform store name or address ("...Bartow Ave...") to a store when the ID is missing. */
