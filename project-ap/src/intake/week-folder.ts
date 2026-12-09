@@ -181,8 +181,8 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
   }
 
   const channelDays: ChannelDay[] = [
-    ...focusDaily.filter((f) => f.store && f.from === f.to).map((f) => ({ store: f.store!, channel: 'Focus' as const, date: f.from, cents: f.netSalesCents })),
-    ...toast.filter((t) => t.store && t.from === t.to).map((t) => ({ store: t.store!, channel: 'Toast' as const, date: t.from, cents: t.netSalesCents })),
+    ...focusDaily.filter((f) => f.store).map((f) => ({ store: f.store!, channel: 'Focus' as const, date: f.from, to: f.to, cents: f.netSalesCents })),
+    ...toast.filter((t) => t.store).map((t) => ({ store: t.store!, channel: 'Toast' as const, date: t.from, to: t.to, cents: t.netSalesCents })),
     ...platformDays.filter((d) => d.store && d.date).map((d) => ({ store: d.store!, channel: d.platform, date: d.date!, cents: d.salesCents })),
     ...deposits.filter((d) => d.store).map((d) => ({ store: d.store!, channel: 'Shift4' as const, date: d.batchDate, cents: d.cents })),
   ];

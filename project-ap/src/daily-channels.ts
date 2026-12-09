@@ -1,5 +1,6 @@
-// Daily channel check: for every store and every day, each revenue channel should have a report
-// and a positive number. Missing reports and $0 or negative days are flagged.
+// Channel check: for every store, each revenue channel should have a report with a positive number.
+// Shift4 and the online platforms report per day. Focus and Toast come as weekly reports: a record with a
+// `to` date covers every day from `date` to `to`, and its total is checked once.
 
 import { type Cents, formatCents } from './money.ts';
 import { type ISODate, eachDay, shortDate } from './dates.ts';
@@ -10,6 +11,8 @@ export interface ChannelDay {
   store: string;
   channel: Channel;
   date: ISODate;
+  /** Last day covered, for a report that covers a period (weekly Focus / Toast). */
+  to?: ISODate;
   cents: Cents;
 }
 
@@ -44,19 +47,22 @@ export function checkDailyChannels(store: StoreConfig, from: ISODate, to: ISODat
   const channels = channelsFor(store);
   const cells: Record<string, CellStatus[]> = {};
   const flags: Flag[] = [];
+  const flagged = new Set<string>();
   for (const channel of channels) {
     cells[channel] = days.map((day) => {
-      const hits = records.filter((r) => r.store === store.code && r.channel === channel && r.date === day);
+      const hits = records.filter((r) => r.store === store.code && r.channel === channel && day >= r.date && day <= (r.to ?? r.date));
       if (hits.length === 0) return 'missing';
       const total = hits.reduce((a, r) => a + r.cents, 0);
+      const span = hits.length === 1 && hits[0].to && hits[0].to !== hits[0].date ? dayList(eachDay(hits[0].date, hits[0].to)) : shortDate(day);
+      const once = (key: string, flag: Flag) => { if (!flagged.has(key)) { flagged.add(key); flags.push(flag); } };
       if (total < 0) {
-        flags.push({ severity: 'urgent', code: 'channel_negative', store: store.code,
-          message: `${store.code}, ${channel} ${shortDate(day)}: sales are negative (${formatCents(total)}). Check for refunds or a reversal.` });
+        once(`${channel}|${span}|neg`, { severity: 'urgent', code: 'channel_negative', store: store.code,
+          message: `${store.code}, ${channel} ${span}: sales are negative (${formatCents(total)}). Check for refunds or a reversal.` });
         return 'negative';
       }
       if (total === 0) {
-        flags.push({ severity: 'important', code: 'channel_zero', store: store.code,
-          message: `${store.code}, ${channel} ${shortDate(day)}: $0.00 sales. Was the store closed or the channel down?` });
+        once(`${channel}|${span}|zero`, { severity: 'important', code: 'channel_zero', store: store.code,
+          message: `${store.code}, ${channel} ${span}: $0.00 sales. Was the store closed or the channel down?` });
         return 'zero';
       }
       return 'ok';

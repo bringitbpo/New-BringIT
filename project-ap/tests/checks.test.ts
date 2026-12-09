@@ -53,3 +53,13 @@ test('daily channels: missing, $0 and negative days are flagged; Toast only wher
 test('day lists read as ranges', () => {
   assert.equal(dayList(['2026-11-30', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-06']), 'Nov 30, Dec 2–4, Dec 6');
 });
+
+test('weekly Focus/Toast reports cover every day of their range; $0 flagged once', () => {
+  const r = checkDailyChannels(storeByCode('TB')!, '2026-11-30', '2026-12-06', [
+    { store: 'TB', channel: 'Focus', date: '2026-11-30', to: '2026-12-06', cents: 12_000_00 },
+    { store: 'TB', channel: 'Toast', date: '2026-11-30', to: '2026-12-06', cents: 0 },
+  ]);
+  assert.ok(r.grid.cells['Focus'].every((c) => c === 'ok'));
+  assert.ok(r.grid.cells['Toast'].every((c) => c === 'zero'));
+  assert.deepEqual(r.flags.filter((f) => f.code === 'channel_zero').map((f) => f.message), ['TB, Toast Nov 30–Dec 6: $0.00 sales. Was the store closed or the channel down?']);
+});
