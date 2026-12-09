@@ -26,6 +26,9 @@ change it). AP then compares the week with the store's last 4 weeks and flags:
 
 Numbers that were missing that week are left out of the comparison.
 
+Add `--brief` for AP's briefing: a short summary written to be read out loud, urgent items first, each with what
+to do next (`src/briefing.ts`). Focus card sales are also checked against the week's Shift4 batches.
+
 ## How it works
 1. **Read** each file (`src/ingest/`): CSV, Excel (.xls files that are really .xlsx), PDF via pdftotext.
 2. **Parse** each report type (`src/parsers/`). A changed layout stops with an error; AP never guesses.
