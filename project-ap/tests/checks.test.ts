@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkCardDeposits } from '../src/card-deposits.ts';
+import { checkCardDeposits, checkCardVsPos } from '../src/card-deposits.ts';
 import { checkThirdParty } from '../src/third-party.ts';
 import type { CardDeposit } from '../src/parsers/shift4.ts';
 import { checkDailyChannels, dayList } from '../src/daily-channels.ts';
@@ -62,4 +62,14 @@ test('weekly Focus/Toast reports cover every day of their range; $0 flagged once
   assert.ok(r.grid.cells['Focus'].every((c) => c === 'ok'));
   assert.ok(r.grid.cells['Toast'].every((c) => c === 'zero'));
   assert.deepEqual(r.flags.filter((f) => f.code === 'channel_zero').map((f) => f.message), ['TB, Toast Nov 30–Dec 6: $0.00 sales. Was the store closed or the channel down?']);
+});
+
+test('Focus card sales vs Shift4 batches for the week', () => {
+  const dep = (batchDate: string, cents: number) => ({ store: 'TB', merchantId: 'x', reference: batchDate, cents, batchDate, depositDate: batchDate });
+  const week = ['2026-11-30', '2026-12-01', '2026-12-02'].map((d) => dep(d, 1_000_00));
+  assert.deepEqual(checkCardVsPos('TB', '2026-11-30', '2026-12-02', 3_000_50, week), []);
+  const late = checkCardVsPos('TB', '2026-11-30', '2026-12-03', 3_900_00, [...week, dep('2026-12-04', 900_00)]);
+  assert.deepEqual(late.map((f) => f.code), ['card_pos_late_batch']);
+  const off = checkCardVsPos('TB', '2026-11-30', '2026-12-02', 3_250_00, week);
+  assert.equal(off[0].message, 'TB, Nov 30–Dec 2: Focus card sales $3,250.00 but Shift4 batches $3,000.00 (short $250.00). Check for an unsettled batch, a card refund, or a sale rung as card by mistake.');
 });

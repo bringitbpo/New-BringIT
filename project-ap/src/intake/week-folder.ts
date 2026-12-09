@@ -21,7 +21,7 @@ import { parseFocusDaily, type FocusDaily } from '../parsers/focus-daily.ts';
 import { parseToastSummary, type ToastSummary } from '../parsers/toast-summary.ts';
 import { checkFocusDaily, checkToastSummary, focusFoodPaidOutCents } from '../pos-checks.ts';
 import { checkThirdParty, type PlatformTotal } from '../third-party.ts';
-import { checkCardDeposits } from '../card-deposits.ts';
+import { checkCardDeposits, checkCardVsPos } from '../card-deposits.ts';
 import { checkDailyChannels, dayList, type ChannelDay, type ChannelGrid } from '../daily-channels.ts';
 
 export type FileKind = 'doordash' | 'ubereats' | 'grubhub' | 'shift4' | 'sygma' | 'pfg' | 'focus' | 'focusDaily' | 'toast';
@@ -196,6 +196,8 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
     const hasCardFile = filesRead.some((f) => f.kind === 'shift4' && f.store === s.code);
     const card = hasCardFile ? checkCardDeposits(s.code, from, to, deposits) : undefined;
     if (card) flags.push(...card.flags);
+    const posDay = exact(focusDaily, s.code);
+    if (card && posDay) flags.push(...checkCardVsPos(s.code, from, to, posDay.cardCents, deposits));
     const expected = [...(s.brands.includes('CSC') ? ['Sygma'] : []), ...(s.brands.includes('WP') ? ['PFG'] : [])];
     for (const vendor of expected) {
       const named = filesRead.some((f) => f.kind === vendor.toLowerCase() && f.store === s.code);

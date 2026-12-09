@@ -74,3 +74,21 @@ export function checkCardDeposits(store: string, from: ISODate, to: ISODate, dep
   }
   return { store, depositedCents: sumCents(mine.map((d) => d.cents)), batches: mine.length, flags };
 }
+
+/** Weekly check: card sales in the Focus report for the period vs. the Shift4 batches for the same days.
+ *  Both include card tips. When the gap is explained by a batch dated the day after the period (settled after
+ *  midnight), AP says so instead of raising a mismatch. */
+export function checkCardVsPos(store: string, from: ISODate, to: ISODate, posCardCents: Cents, deposits: CardDeposit[],
+  options: { toleranceCents?: Cents } = {}): Flag[] {
+  const tol = options.toleranceCents ?? 100;
+  const mine = deposits.filter((d) => d.store === store);
+  const inPeriod = sumCents(mine.filter((d) => d.batchDate >= from && d.batchDate <= to).map((d) => d.cents));
+  const label = `${store}, ${shortDate(from)}–${shortDate(to)}`;
+  const gap = posCardCents - inPeriod;
+  if (Math.abs(gap) <= tol) return [];
+  const after = sumCents(mine.filter((d) => d.batchDate === addDays(to, 1)).map((d) => d.cents));
+  if (after > 0 && Math.abs(gap - after) <= tol) return [{ severity: 'info', code: 'card_pos_late_batch', store,
+    message: `${label}: Focus card sales ${formatCents(posCardCents)} match Shift4 once the ${shortDate(addDays(to, 1))} batch (${formatCents(after)}) is counted. ${shortDate(to)} was settled after midnight.` }];
+  return [{ severity: 'urgent', code: 'card_pos_mismatch', store,
+    message: `${label}: Focus card sales ${formatCents(posCardCents)} but Shift4 batches ${formatCents(inPeriod)} (${gap > 0 ? 'short' : 'over'} ${formatCents(Math.abs(gap))}). Check for an unsettled batch, a card refund, or a sale rung as card by mistake.` }];
+}
