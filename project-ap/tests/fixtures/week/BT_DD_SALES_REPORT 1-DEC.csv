@@ -1,0 +1,4 @@
+Order ID,Store name,Merchant supplied store ID,Store address,Order placed date,Is cancelled,Is missing or incorrect,Error charge,Customer name,Subtotal
+a1,Cold Stone Creamery - 23812,23812,"2069 Bartow Ave, Bronx NY 10475",2026-12-01,false,false,0.00,Test A,10.69
+a2,Cold Stone Creamery - 23812,23812,"2069 Bartow Ave, Bronx NY 10475",2026-12-01,false,true,4.50,Test B,16.47
+a3,Cold Stone Creamery - 23812,23812,"2069 Bartow Ave, Bronx NY 10475",2026-12-01,true,false,0.00,Test C,12.00

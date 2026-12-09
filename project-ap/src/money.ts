@@ -28,3 +28,13 @@ export function formatCents(cents: Cents): string {
 export function sumCents(values: Cents[]): Cents {
   return values.reduce((a, b) => a + b, 0);
 }
+
+/** Spreadsheet/CSV cell -> cents. Accepts numbers, "1,234.56", "$5", "-2.25", "0E0". Blank or "NULL" -> 0. */
+export function cellCents(v: unknown): Cents {
+  if (typeof v === 'number') return Math.round(v * 100);
+  const s = String(v ?? '').trim().replace(/[$,]/g, '');
+  if (s === '' || s.toUpperCase() === 'NULL') return 0;
+  const n = Number(s);
+  if (!Number.isFinite(n)) throw new Error(`Not an amount: "${String(v)}"`);
+  return Math.round(n * 100);
+}

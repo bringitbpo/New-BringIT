@@ -1,25 +1,57 @@
 # Project AP — Alan Peer
 
-BringIT's operations assistant ("AP"). This folder is the backend core logic only.
-It is separate from the website: the website build does not use it, and it is not connected to the Ops platform yet.
+BringIT's operations assistant ("AP"). This folder is AP's backend only: separate from the website
+(the website build doesn't use it) and not connected to the Ops platform yet.
 
 Full plan: https://claude.ai/artifact/TtAzj9X2uoWZsTyLuKzNaE
 
-## What's built (Phase 0: core math)
-| File | What it does |
+## Setup
+- Node 22.18 or newer
+- `pdftotext` for PDF reports (free): `apt-get install poppler-utils` (Mac: `brew install poppler`)
+
+```
+cd project-ap
+npm install
+npm test
+npm run week -- "<week folder>" --from 2026-11-30
+```
+
+`npm run week` reads one week's folder of reports and prints, per store, what AP found plus every flag.
+
+## How it works
+1. **Read** each file (`src/ingest/`): CSV, Excel (.xls files that are really .xlsx), PDF via pdftotext.
+2. **Parse** each report type (`src/parsers/`). A changed layout stops with an error; AP never guesses.
+3. **Check** (`src/*.ts`) and raise flags (urgent / important / info) in plain English.
+
+AI only reads documents. All math is plain code, in whole cents. Only agent-confirmed numbers are used.
+
+## Reports AP reads
+File names start with the store code: BT Bartow, TB Turnbull, HB Howard Beach, ST Smithtown, WD Waldorf (`src/config/stores.ts`).
+
+| Report | File name | Parser |
+| --- | --- | --- |
+| DoorDash orders (CSV) | `BT_DD_SALES_REPORT 1-DEC.csv` | `parsers/doordash.ts` |
+| Uber Eats sales (CSV, store or item summary) | `BT_UE_SALES_REPORT 2-DEC.csv` | `parsers/ubereats.ts` |
+| Grubhub transactions with payouts (CSV) | `TB_GH_SALES_REPORT_2-DEC.csv` | `parsers/grubhub.ts` |
+| Shift4 card deposits (Excel) | `BT_SHIFT4_DEPOSIT_REPORT 1-2 DEC.xls` | `parsers/shift4.ts` |
+| Sygma invoices (Excel) | `BT_SYGMA_Food_Cost 30-Nov to 6-Dec.xls` | `parsers/sygma.ts` |
+| PFG invoice (PDF) | `TB_PFG_Food_Cost 30-Nov to 6-Dec.pdf` | `parsers/pfg.ts` |
+| Focus Net Sales by Concept (PDF) | `30-Nov to 6- Dec 2026 Net_Sales_By_Concept.pdf` | `parsers/focus.ts` |
+
+## Checks
+| File | What it checks |
 | --- | --- |
-| `src/cash-reconciliation.ts` | Cash sales vs. paid-outs vs. receipts vs. deposit slips. Flags short/over deposits, missing receipts, days with no deposit slip, overlapping slips. Unconfirmed photo values block a final answer. |
-| `src/bills.ts` | Recurring bills (weekly, monthly, yearly). Reminders before the due date (default 4 and 2 days), overdue alerts. |
-| `src/weekly-report.ts` | Total sales, orders, sales by channel, food purchases, food cost %, per store and all stores. |
-| `src/expected-reports.ts` | Flags platform reports that didn't arrive by their due time. |
-| `src/money.ts` | Money as whole cents, so there are no rounding errors. |
+| `cash-reconciliation.ts` | Cash sales vs. paid-outs vs. receipts vs. deposit slips |
+| `card-deposits.ts` | Shift4: a batch every day (spots late or combined batches), slow deposits, duplicates, vs. POS card sales |
+| `third-party.ts` | Cancellations, missing/incorrect orders, error charges, promotions, fee %, platform vs. POS sales |
+| `store-weekly-report.ts` | Fahad's weekly report: Focus/Toast sales, CSC/WP food cost %, labor % |
+| `bills.ts` | Bill reminders and unpaid bills |
+| `expected-reports.ts` | Reports that didn't arrive on time |
+| `intake/week-folder.ts` | Reads a week's folder, checks file names vs. contents, runs the checks above |
 
-## Rules
-- The AI only reads documents. All math is plain code.
-- Only agent-confirmed numbers are used in calculations.
+## Rules from Fahad
+- Food cost = everything paid on a food invoice (tax, fuel surcharges, deposits, minimum-order fees included).
+- Cold Stone (CSC) food cost % uses Focus sales; Wetzel's (WP) uses Toast sales.
 
-## Commands
-Needs Node 22.18 or newer. No packages to install.
-
-    cd project-ap
-    npm test
+## Tests
+Tests use made-up files with the same layout as the real reports (`tests/fixtures/`). No real store or customer data is stored here.

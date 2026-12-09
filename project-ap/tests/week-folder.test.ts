@@ -1,0 +1,27 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { readWeekFolder, classify, fileDate } from '../src/intake/week-folder.ts';
+
+test('file names: store code, report type and date', () => {
+  assert.deepEqual(classify('TB_SHIFT4_DEPOSIT_REPORT 2-5 DEC.xls'), { kind: 'shift4', store: 'TB' });
+  assert.deepEqual(classify('30-Nov to 6- Dec 2026 Net_Sales_By_Concept.pdf'), { kind: 'focus', store: undefined });
+  assert.equal(classify('notes.txt'), undefined);
+  assert.equal(fileDate('TB_GH_SALES_REPORT_2-DEC.csv', '2026-11-30'), '2026-12-02');
+  assert.equal(fileDate('WD_DD_SALES_REPORT 2-JAN.csv', '2026-12-28'), '2027-01-02');
+});
+
+test('reads a week folder and raises the expected flags', async () => {
+  const dir = fileURLToPath(new URL('./fixtures/week', import.meta.url));
+  const week = await readWeekFolder(dir, '2026-11-30', '2026-12-06');
+  assert.equal(week.filesRead.length, 5);
+  const bt = week.stores.find((s) => s.store === 'BT')!;
+  assert.equal(bt.sygmaCents, 119_30);
+  assert.deepEqual(bt.sygmaInvoices, ['1001', '1002']);
+  assert.equal(bt.cardDepositedCents, 3890_60);
+  assert.deepEqual(bt.platforms.map((p) => [p.platform, p.brand, p.salesCents]),
+    [['DoorDash', 'CSC', 27_16], ['Grubhub', 'CSC', 42_46], ['Uber Eats', 'CSC', 187_94], ['Uber Eats', 'WP', 38_56]]);
+  const codes = week.flags.filter((f) => f.store === 'BT' || !f.store).map((f) => f.code).sort();
+  assert.deepEqual(codes, ['card_batch_late', 'card_report_partial', 'file_date_mismatch', 'file_unknown', 'focus_missing',
+    'invoice_file_missing', 'payout_math', 'tp_cancelled', 'tp_error_charge', 'tp_missing_incorrect', 'tp_promo']);
+});

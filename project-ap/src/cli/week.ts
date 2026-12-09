@@ -1,0 +1,36 @@
+// Usage: npm run week -- <folder> --from 2026-11-30 --to 2026-12-06
+// Reads the week's reports and prints what AP found per store, then every flag.
+
+import { readWeekFolder } from '../intake/week-folder.ts';
+import { addDays } from '../dates.ts';
+import { formatCents } from '../money.ts';
+
+const args = process.argv.slice(2);
+const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
+const dir = args.find((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
+const from = opt('from');
+if (!dir || !from) {
+  console.error('Usage: npm run week -- <folder> --from YYYY-MM-DD [--to YYYY-MM-DD]');
+  process.exit(1);
+}
+const to = opt('to') ?? addDays(from, 6);
+const week = await readWeekFolder(dir, from, to);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : word.endsWith('ch') ? 'es' : 's'}`;
+const money = (c: number | undefined) => (c === undefined ? 'missing' : formatCents(c));
+
+console.log(`Week ${from} to ${to}: read ${week.filesRead.length} files\n`);
+for (const s of week.stores) {
+  console.log(`${s.store}  ${s.name}`);
+  console.log(`  Focus net sales   ${money(s.focusCents)}   (last year ${money(s.focusLastYearCents)})`);
+  console.log(`  Sygma             ${s.sygmaInvoices.length ? `${formatCents(s.sygmaCents)}  (${plural(s.sygmaInvoices.length, 'invoice')})` : 'missing'}`);
+  if (s.brands.includes('WP')) console.log(`  PFG               ${s.pfgInvoices.length ? `${formatCents(s.pfgCents)}  (${plural(s.pfgInvoices.length, 'invoice')})` : 'missing'}`);
+  console.log(`  Card deposits     ${s.cardBatches ? `${formatCents(s.cardDepositedCents)}  (${plural(s.cardBatches, 'batch')})` : 'missing'}`);
+  for (const p of s.platforms) {
+    const extra = [p.orders !== undefined ? plural(p.orders, 'order') : 'no order count',
+      p.netPayoutCents !== undefined ? `payout ${formatCents(p.netPayoutCents)}, fees ${p.feePct}%` : ''].filter(Boolean).join(', ');
+    console.log(`  ${`${p.platform} ${p.brand}`.padEnd(18)}${formatCents(p.salesCents)}  (${extra}; ${p.days.length ? p.days.join(', ') : 'date from file name'})`);
+  }
+  console.log('');
+}
+console.log(`Flags (${week.flags.length}):`);
+for (const f of week.flags) console.log(`  [${f.severity}] ${f.message}`);
