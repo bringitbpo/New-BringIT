@@ -1,4 +1,4 @@
-# Project AP — Alan Peer
+# Project AP - Alan Peter
 
 BringIT's operations assistant ("AP"). This folder is AP's backend only: separate from the website
 (the website build doesn't use it) and not connected to the Ops platform yet.
@@ -44,14 +44,23 @@ File names start with the store code: BT Bartow, TB Turnbull, HB Howard Beach, S
 | `cash-reconciliation.ts` | Cash sales vs. paid-outs vs. receipts vs. deposit slips |
 | `card-deposits.ts` | Shift4: a batch every day (spots late or combined batches), slow deposits, duplicates, vs. POS card sales |
 | `third-party.ts` | Cancellations, missing/incorrect orders, error charges, promotions, fee %, platform vs. POS sales |
+| `daily-channels.ts` | Every store, every day: each revenue channel has a report and positive sales |
+| `labor.ts` | Weekly labor cost: cash vs. payroll, 1.5x overtime over 40h, NY extra hour for days over 10h |
 | `store-weekly-report.ts` | Fahad's weekly report: Focus/Toast sales, CSC/WP food cost %, labor % |
 | `bills.ts` | Bill reminders and unpaid bills |
 | `expected-reports.ts` | Reports that didn't arrive on time |
 | `intake/week-folder.ts` | Reads a week's folder, checks file names vs. contents, runs the checks above |
 
+## Revenue channels
+- In-store: Focus (Cold Stone POS: cash, tips, payouts, register balance), Shift4 (in-store card payments), Toast (Wetzel's POS, BT and TB only)
+- Online: DoorDash, Uber Eats, Grubhub, EZCater, Olo (official Cold Stone / Wetzel's website orders)
+
 ## Rules from Fahad
 - Food cost = everything paid on a food invoice (tax, fuel surcharges, deposits, minimum-order fees included).
 - Cold Stone (CSC) food cost % uses Focus sales; Wetzel's (WP) uses Toast sales.
+- Daily: every channel must have numbers and they must be positive. Platform vs. POS sales matching is not needed.
+- Labor: cash employees get their hourly rate for every hour (no overtime premium). Payroll employees get 1.5x over
+  40 hours a week, and in NY stores (BT, TB, HB, ST) one extra hour for each day worked over 10 hours.
 
 ## Tests
 Tests use made-up files with the same layout as the real reports (`tests/fixtures/`). No real store or customer data is stored here.

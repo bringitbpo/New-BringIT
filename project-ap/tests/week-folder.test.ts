@@ -22,6 +22,10 @@ test('reads a week folder and raises the expected flags', async () => {
   assert.deepEqual(bt.platforms.map((p) => [p.platform, p.brand, p.salesCents]),
     [['DoorDash', 'CSC', 27_16], ['Grubhub', 'CSC', 42_46], ['Uber Eats', 'CSC', 187_94], ['Uber Eats', 'WP', 38_56]]);
   const codes = week.flags.filter((f) => f.store === 'BT' || !f.store).map((f) => f.code).sort();
-  assert.deepEqual(codes, ['card_batch_late', 'card_report_partial', 'file_date_mismatch', 'file_unknown', 'focus_missing',
-    'invoice_file_missing', 'payout_math', 'tp_cancelled', 'tp_error_charge', 'tp_missing_incorrect', 'tp_promo']);
+  assert.deepEqual([...new Set(codes)], ['card_batch_late', 'channel_missing', 'channel_no_data', 'file_date_mismatch', 'file_unknown',
+    'focus_missing', 'invoice_file_missing', 'payout_math', 'tp_cancelled', 'tp_error_charge', 'tp_missing_incorrect', 'tp_promo']);
+  const grid = bt.channels;
+  assert.deepEqual(grid.cells['DoorDash'], ['missing', 'ok', 'missing', 'missing', 'missing', 'missing', 'missing']);
+  assert.deepEqual(grid.cells['Shift4'], ['missing', 'ok', 'ok', 'ok', 'missing', 'ok', 'ok']);
+  assert.ok(week.flags.some((f) => f.message === 'BT, Shift4: no report for Nov 30, Dec 4.'));
 });

@@ -19,6 +19,7 @@ import { parseFocusNetSales, type FocusSales } from '../parsers/focus.ts';
 import type { PlatformDay } from '../parsers/types.ts';
 import { checkThirdParty, type PlatformTotal } from '../third-party.ts';
 import { checkCardDeposits } from '../card-deposits.ts';
+import { checkDailyChannels, type ChannelDay, type ChannelGrid } from '../daily-channels.ts';
 
 export type FileKind = 'doordash' | 'ubereats' | 'grubhub' | 'shift4' | 'sygma' | 'pfg' | 'focus';
 
@@ -74,6 +75,7 @@ export interface StoreWeekData {
   cardDepositedCents: Cents;
   cardBatches: number;
   platforms: PlatformTotal[];
+  channels: ChannelGrid;
 }
 
 export interface WeekIntake {
@@ -147,7 +149,14 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
   const tp = checkThirdParty(platformDays.filter((d) => !d.date || inRange(d.date, from, to)));
   flags.push(...tp.flags);
 
+  const channelDays: ChannelDay[] = [
+    ...platformDays.filter((d) => d.store && d.date).map((d) => ({ store: d.store!, channel: d.platform, date: d.date!, cents: d.salesCents })),
+    ...deposits.filter((d) => d.store).map((d) => ({ store: d.store!, channel: 'Shift4' as const, date: d.batchDate, cents: d.cents })),
+  ];
+
   const stores: StoreWeekData[] = STORES.map((s) => {
+    const daily = checkDailyChannels(s, from, to, channelDays);
+    flags.push(...daily.flags);
     const inv = (vendor: VendorInvoice['vendor']) => invoices.filter((i) => i.store === s.code && i.vendor === vendor && inRange(i.date, from, to));
     const thisYear = focus.find((f) => f.store === s.code && inRange(f.date, from, to));
     const ly = focus.find((f) => f.store === s.code && inRange(f.date, lastYear(from), lastYear(to)));
@@ -169,6 +178,7 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
       pfgCents: sumCents(inv('PFG').map((i) => i.totalCents)), pfgInvoices: inv('PFG').map((i) => i.invoiceNumber),
       cardDepositedCents: card?.depositedCents ?? 0, cardBatches: card?.batches ?? 0,
       platforms: tp.totals.filter((t) => t.store === s.code),
+      channels: daily.grid,
     };
   });
 

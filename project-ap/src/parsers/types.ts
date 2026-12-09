@@ -2,7 +2,7 @@ import type { Cents } from '../money.ts';
 import type { ISODate } from '../dates.ts';
 import type { Flag } from '../flags.ts';
 
-export type Platform = 'DoorDash' | 'Uber Eats' | 'Grubhub';
+export type Platform = 'DoorDash' | 'Uber Eats' | 'Grubhub' | 'EZCater' | 'Olo';
 export type Brand = 'CSC' | 'WP';
 
 /** One platform's sales for one store and brand on one day. */

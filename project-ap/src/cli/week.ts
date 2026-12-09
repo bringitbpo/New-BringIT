@@ -30,7 +30,12 @@ for (const s of week.stores) {
       p.netPayoutCents !== undefined ? `payout ${formatCents(p.netPayoutCents)}, fees ${p.feePct}%` : ''].filter(Boolean).join(', ');
     console.log(`  ${`${p.platform} ${p.brand}`.padEnd(18)}${formatCents(p.salesCents)}  (${extra}; ${p.days.length ? p.days.join(', ') : 'date from file name'})`);
   }
+  const g = s.channels;
+  const mark = { ok: '✓', missing: '·', zero: '0', negative: '−' } as const;
+  console.log(`  Daily channels    ${g.days.map((d) => d.slice(8)).join(' ')}`);
+  for (const c of g.channels) console.log(`    ${c.padEnd(16)}${g.cells[c].map((x) => ` ${mark[x]}`).join(' ')}`);
   console.log('');
 }
+console.log('Legend: ✓ report with sales · no report  0 $0 sales  − negative\n');
 console.log(`Flags (${week.flags.length}):`);
 for (const f of week.flags) console.log(`  [${f.severity}] ${f.message}`);

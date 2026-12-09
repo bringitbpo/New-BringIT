@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { checkCardDeposits } from '../src/card-deposits.ts';
 import { checkThirdParty } from '../src/third-party.ts';
 import type { CardDeposit } from '../src/parsers/shift4.ts';
+import { checkDailyChannels, dayList } from '../src/daily-channels.ts';
+import { storeByCode } from '../src/config/stores.ts';
 
 const dep = (batchDate: string, cents: number, depositDate = batchDate, reference = batchDate + cents): CardDeposit =>
   ({ store: 'TB', merchantId: 'm', reference, cents, batchDate, depositDate });
@@ -32,4 +34,22 @@ test('third party: platform vs POS sales mismatch and high fees', () => {
   assert.equal(r.totals[0].feePct, 35);
   assert.deepEqual(r.flags.map((f) => f.code), ['tp_fees_high', 'tp_pos_mismatch']);
   assert.match(r.flags[1].message, /\$10\.00 missing from POS/);
+});
+
+
+test('daily channels: missing, $0 and negative days are flagged; Toast only where Wetzel\'s is sold', () => {
+  const r = checkDailyChannels(storeByCode('BT')!, '2026-12-01', '2026-12-03', [
+    { store: 'BT', channel: 'DoorDash', date: '2026-12-01', cents: 100_00 },
+    { store: 'BT', channel: 'DoorDash', date: '2026-12-02', cents: 0 },
+    { store: 'BT', channel: 'Olo', date: '2026-12-01', cents: -5_00 },
+  ]);
+  assert.deepEqual(r.grid.cells['DoorDash'], ['ok', 'zero', 'missing']);
+  assert.ok(r.grid.channels.includes('Toast'));
+  assert.ok(!checkDailyChannels(storeByCode('HB')!, '2026-12-01', '2026-12-01', []).grid.channels.includes('Toast'));
+  const codes = r.flags.map((f) => f.code);
+  assert.ok(codes.includes('channel_zero') && codes.includes('channel_negative') && codes.includes('channel_missing'));
+});
+
+test('day lists read as ranges', () => {
+  assert.equal(dayList(['2026-11-30', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-06']), 'Nov 30, Dec 2–4, Dec 6');
 });

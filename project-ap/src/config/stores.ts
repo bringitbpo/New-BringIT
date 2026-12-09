@@ -3,6 +3,11 @@
 
 export type StoreCode = 'BT' | 'TB' | 'HB' | 'ST' | 'WD';
 
+/** Every revenue channel AP tracks daily. In-store: Focus (Cold Stone cash), Shift4 (in-store card), Toast (Wetzel's).
+ *  Online: the delivery platforms and Olo (orders from the official Cold Stone / Wetzel's websites). */
+export type Channel = 'Focus' | 'Shift4' | 'Toast' | 'DoorDash' | 'Uber Eats' | 'Grubhub' | 'EZCater' | 'Olo';
+export const ONLINE: Channel[] = ['DoorDash', 'Uber Eats', 'Grubhub', 'EZCater', 'Olo'];
+
 export interface StoreConfig {
   code: StoreCode;
   name: string;
@@ -14,14 +19,21 @@ export interface StoreConfig {
   wpIds: string[];
   shift4MerchantIds: string[];
   address: string;
+  /** Two-letter state. NY stores follow the NY spread-of-hours rule for payroll staff. */
+  state: 'NY' | 'MD';
+}
+
+/** Channels a store should have numbers for every day. */
+export function channelsFor(store: StoreConfig): Channel[] {
+  return ['Focus', 'Shift4', ...(store.brands.includes('WP') ? ['Toast' as Channel] : []), ...ONLINE];
 }
 
 export const STORES: StoreConfig[] = [
-  { code: 'BT', name: 'Bartow', brands: ['CSC', 'WP'], cscStoreNumber: '23812', wpIds: ['S-937'], shift4MerchantIds: ['0022686483'], address: '2069 Bartow Ave, Bronx, NY' },
-  { code: 'TB', name: 'Turnbull', brands: ['CSC', 'WP'], cscStoreNumber: '24076', wpIds: ['S906'], shift4MerchantIds: ['0022847754'], address: '1957 Turnbull Ave, Bronx, NY' },
-  { code: 'HB', name: 'Howard Beach', brands: ['CSC'], cscStoreNumber: '21328', wpIds: [], shift4MerchantIds: ['0022687564'], address: '157-14 Cross Bay Blvd, Howard Beach, NY' },
-  { code: 'ST', name: 'Smithtown', brands: ['CSC'], cscStoreNumber: '24100', wpIds: [], shift4MerchantIds: ['0022707123'], address: '44 E Main St, Smithtown, NY' },
-  { code: 'WD', name: 'Waldorf', brands: ['CSC'], cscStoreNumber: '21301', wpIds: [], shift4MerchantIds: ['0022680221'], address: '3063 Waldorf Market Pl, Waldorf, MD' },
+  { code: 'BT', name: 'Bartow', brands: ['CSC', 'WP'], cscStoreNumber: '23812', wpIds: ['S-937'], shift4MerchantIds: ['0022686483'], address: '2069 Bartow Ave, Bronx, NY', state: 'NY' },
+  { code: 'TB', name: 'Turnbull', brands: ['CSC', 'WP'], cscStoreNumber: '24076', wpIds: ['S906'], shift4MerchantIds: ['0022847754'], address: '1957 Turnbull Ave, Bronx, NY', state: 'NY' },
+  { code: 'HB', name: 'Howard Beach', brands: ['CSC'], cscStoreNumber: '21328', wpIds: [], shift4MerchantIds: ['0022687564'], address: '157-14 Cross Bay Blvd, Howard Beach, NY', state: 'NY' },
+  { code: 'ST', name: 'Smithtown', brands: ['CSC'], cscStoreNumber: '24100', wpIds: [], shift4MerchantIds: ['0022707123'], address: '44 E Main St, Smithtown, NY', state: 'NY' },
+  { code: 'WD', name: 'Waldorf', brands: ['CSC'], cscStoreNumber: '21301', wpIds: [], shift4MerchantIds: ['0022680221'], address: '3063 Waldorf Market Pl, Waldorf, MD', state: 'MD' },
 ];
 
 export function storeByCode(code: string): StoreConfig | undefined {

@@ -49,18 +49,9 @@ export function checkCardDeposits(store: string, from: ISODate, to: ISODate, dep
   const covered = [...byDay.keys()].sort();
   const first = covered[0];
   const last = covered.at(-1);
-  const notInReport: ISODate[] = [];
+  // Days outside the report's span are reported by the daily channel check; here only gaps inside it.
   for (const day of days) {
-    if (byDay.has(day)) continue;
-    if (first && last && day > first && day < last) flags.push(missingBatchFlag(store, day, byDay));
-    else notInReport.push(day);
-  }
-  if (notInReport.length && mine.length) {
-    flags.push({ severity: 'info', code: 'card_report_partial', store,
-      message: `${store}: Shift4 report doesn't cover ${notInReport.map(shortDate).join(', ')}. Send the full week's deposit report.` });
-  } else if (!mine.length) {
-    flags.push({ severity: 'important', code: 'card_report_missing', store,
-      message: `${store}: no Shift4 card deposits for ${shortDate(from)} to ${shortDate(to)}.` });
+    if (!byDay.has(day) && first && last && day > first && day < last) flags.push(missingBatchFlag(store, day, byDay));
   }
 
   const refs = new Set<string>();
