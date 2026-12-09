@@ -4,6 +4,9 @@
 //   CSC (Cold Stone)      sales from Focus,  food cost = cash paid-outs + Peanuts + Sygma
 //   WP  (Wetzel's Pretzels) sales from Toast, food cost = PFG
 //   Food cost % = food cost / net sales x 100, per brand and in total. Labor % = labor / total net sales.
+//
+// Rule (Fahad): everything paid on a food invoice is food cost. Use each invoice's full total,
+// including sales tax, fuel surcharges, deposits and minimum-order fees.
 
 import { type Cents, formatCents } from './money.ts';
 
@@ -19,8 +22,9 @@ export interface StoreWeekInput {
     /** Cash paid-outs for food (from paid-out vouchers). */
     cashCents: Cents;
     peanutsCents: Cents;
-    /** Sygma invoice total, extended price incl. tax and fuel surcharge. */
+    /** Sygma invoices, full total: items + sales tax + fuel surcharge. */
     sygmaCents: Cents;
+    /** PFG invoices, full total: items + tax + deposits + fuel + minimum-order fees. */
     pfgCents: Cents;
   };
   laborCents: Cents;
