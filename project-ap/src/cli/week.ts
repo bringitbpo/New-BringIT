@@ -1,15 +1,18 @@
-// Usage: npm run week -- <folder> --from 2026-11-30 [--to 2026-12-06] [--report]
+// Usage: npm run week -- <folder> --from 2026-11-30 [--to 2026-12-06] [--report] [--save] [--memory file]
 // --report also prints each store's weekly report draft and what it still needs.
+// --save stores each store's results in AP memory (default data/ap-memory.json) and compares with past weeks.
 // Reads the week's reports and prints what AP found per store, then every flag.
 
 import { readWeekFolder } from '../intake/week-folder.ts';
 import { addDays } from '../dates.ts';
 import { formatCents } from '../money.ts';
 import { draftStoreWeek } from '../weekly-draft.ts';
+import { loadMemory, remember, saveMemory, weekRecord, weekTrends } from '../memory.ts';
 
 const args = process.argv.slice(2);
 const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
-const dir = args.find((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
+const valued = new Set(['--from', '--to', '--memory']);
+const dir = args.find((a, i) => !a.startsWith('--') && !valued.has(args[i - 1]));
 const from = opt('from');
 if (!dir || !from) {
   console.error('Usage: npm run week -- <folder> --from YYYY-MM-DD [--to YYYY-MM-DD]');
@@ -49,4 +52,21 @@ if (args.includes('--report')) {
     console.log(`\n${'-'.repeat(50)}\n${d.text}`);
     if (d.missing.length) console.log(`\nStill needed: ${d.missing.join(', ')}`);
   }
+}
+
+if (args.includes('--save')) {
+  const file = opt('memory') ?? 'data/ap-memory.json';
+  let memory = await loadMemory(file);
+  const trends = [];
+  for (const s of week.stores) {
+    const d = draftStoreWeek(s, from, to);
+    if (d.result.netSalesCents === 0 && d.input.foodCost.sygmaCents === 0 && d.input.foodCost.pfgCents === 0) continue;
+    const rec = weekRecord(s.store, from, to, d.input, d.result, d.missing, week.flags);
+    trends.push(...weekTrends(memory, rec));
+    memory = remember(memory, rec);
+  }
+  await saveMemory(file, memory);
+  console.log(`\nSaved to AP memory (${file}). Trends (${trends.length}):`);
+  for (const f of trends) console.log(`  [${f.severity}] ${f.message}`);
+  if (!trends.length) console.log('  Nothing unusual compared with past weeks.');
 }

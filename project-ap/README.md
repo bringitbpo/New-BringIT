@@ -18,6 +18,13 @@ npm run week -- "<week folder>" --from 2026-11-30
 
 `npm run week` reads one week's folder of reports and prints, per store, what AP found, a day-by-day channel grid
 and every flag. Add `--report` for each store's weekly report draft.
+Add `--save` to keep each store's results in AP memory (`data/ap-memory.json`, not committed; `--memory <file>` to
+change it). AP then compares the week with the store's last 4 weeks and flags:
+- net sales 15% or more below the average
+- food cost % or labor % up 3 points or more
+- the same problem flagged 3 weeks in a row
+
+Numbers that were missing that week are left out of the comparison.
 
 ## How it works
 1. **Read** each file (`src/ingest/`): CSV, Excel (.xls files that are really .xlsx), PDF via pdftotext.
