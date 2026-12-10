@@ -2,6 +2,7 @@
 // The text is written to be spoken (no tables or symbols that sound odd), and also works on the dashboard.
 
 import type { Flag, Severity } from './flags.ts';
+import { checklistAction } from './weekly-checklist.ts';
 
 /** What to do next, by flag code. Codes without an entry are explained by their message alone. */
 export const ACTIONS: Record<string, string> = {
@@ -21,8 +22,6 @@ export const ACTIONS: Record<string, string> = {
   file_date_mismatch: 'Check the file was exported for the right date.',
   file_store_mismatch: 'Check the file was exported for the right store.',
   file_unreadable: 'Export the report again and resend it.',
-  focus_missing: 'Send the Focus sales report for the week.',
-  invoice_file_missing: 'Send the vendor invoices for the week.',
   labor_long_shift: 'Check with the manager for a missed clock-out.',
   labor_shift_incomplete: 'Have the manager fix the time card.',
   paidout_card_receipt: 'Confirm with the manager why cash was taken for a card purchase.',
@@ -64,7 +63,8 @@ export function buildBriefing(title: string, flags: Flag[], options: { maxSpoken
   for (const f of flags) {
     if (seen.has(f.message)) continue;
     seen.add(f.message);
-    items.push({ severity: f.severity, store: f.store, message: f.message, action: ACTIONS[f.code] });
+    const action = f.code === 'report_missing' ? checklistAction(f.message) ?? 'Ask the store for the missing report.' : ACTIONS[f.code];
+    items.push({ severity: f.severity, store: f.store, message: f.message, action });
   }
   const by = (s: Severity) => items.filter((i) => i.severity === s);
   const urgent = by('urgent');

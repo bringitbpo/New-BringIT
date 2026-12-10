@@ -23,9 +23,18 @@ test('reads a week folder and raises the expected flags', async () => {
     [['DoorDash', 'CSC', 27_16], ['Grubhub', 'CSC', 42_46], ['Uber Eats', 'CSC', 187_94], ['Uber Eats', 'WP', 38_56]]);
   const codes = week.flags.filter((f) => f.store === 'BT' || !f.store).map((f) => f.code).sort();
   assert.deepEqual([...new Set(codes)], ['card_batch_late', 'channel_missing', 'channel_no_data', 'file_date_mismatch', 'file_unknown',
-    'focus_missing', 'invoice_file_missing', 'payout_math', 'tp_cancelled', 'tp_error_charge', 'tp_missing_incorrect', 'tp_promo']);
+    'payout_math', 'report_missing', 'tp_cancelled', 'tp_error_charge', 'tp_missing_incorrect', 'tp_promo']);
   const grid = bt.channels;
   assert.deepEqual(grid.cells['DoorDash'], ['missing', 'ok', 'missing', 'missing', 'missing', 'missing', 'missing']);
   assert.deepEqual(grid.cells['Shift4'], ['missing', 'ok', 'ok', 'ok', 'missing', 'ok', 'ok']);
   assert.ok(week.flags.some((f) => f.message === 'BT, Shift4: no report for Nov 30, Dec 4.'));
+  assert.deepEqual(bt.checklist.map((c) => [c.item, c.received]), [['Focus sales report', false], ['Toast sales report', false],
+    ['Sygma invoices', true], ['PFG invoices', false], ['Shift4 deposits', true], ['Olo orders', false], ['Focus payroll', false]]);
+  assert.ok(week.flags.some((f) => f.message === 'BT: no PFG invoices for Nov 30 to Dec 6.'));
+});
+
+test('the inbox log is read, not reported as an unknown file', async () => {
+  const { parseReceivedLog } = await import('../src/intake/week-folder.ts');
+  assert.deepEqual(parseReceivedLog('"received","from","subject","file"\n"2026-12-07 09:12","a@b.com","DoorDash, daily","x.csv"\n'),
+    [{ received: '2026-12-07 09:12', from: 'a@b.com', subject: 'DoorDash, daily', file: 'x.csv' }]);
 });

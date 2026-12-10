@@ -51,6 +51,7 @@ for (const s of week.stores) {
     console.log(`  Olo orders        ${[...by].map(([k, [n, c]]) => `${k} ${n} (${formatCents(c)})`).join(', ')}`);
   }
   if (s.labor) console.log(`  Labor (payroll)   ${formatCents(s.labor.laborCents)}  (${s.labor.lines.length} lines, ${(s.labor.lines.reduce((a, l) => a + l.centiHours, 0) / 100).toFixed(2)} hours)`);
+  console.log(`  Weekly reports    ${s.checklist.map((c) => `${c.received ? '✓' : '·'} ${c.item}`).join('   ')}`);
   const g = s.channels;
   const mark = { ok: '✓', missing: '·', zero: '0', negative: '−' } as const;
   console.log(`  Daily channels    ${g.days.map((d) => d.slice(8)).join(' ')}`);

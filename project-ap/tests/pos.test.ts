@@ -67,5 +67,5 @@ test('a one-day folder fills the Focus/Toast channels and the report draft', asy
   assert.equal(d.input.sales.toastCents, 400_00);
   assert.equal(d.input.foodCost.cashCents, 55_00);
   assert.match(d.text, /^Period \(12\/01\/2026 to 12\/01\/2026\) Store: Turnbull/);
-  assert.ok(!week.flags.some((f) => f.code === 'focus_missing' && f.store === 'TB'));
+  assert.ok(!week.flags.some((f) => f.code === 'report_missing' && f.store === 'TB' && f.message.includes('Focus sales report')));
 });

@@ -9,6 +9,7 @@ import { type Cents, sumCents } from '../money.ts';
 import type { Flag, Severity } from '../flags.ts';
 import { STORES, storeByCode, storeByNumber } from '../config/stores.ts';
 import { pdfLines } from '../ingest/pdf.ts';
+import { csvRecords } from '../ingest/csv.ts';
 import { parseDoorDash } from '../parsers/doordash.ts';
 import { parseUberEats } from '../parsers/ubereats.ts';
 import { parseGrubhub } from '../parsers/grubhub.ts';
@@ -27,6 +28,7 @@ import { parseEzcater, type EzcaterPayout } from '../parsers/ezcater.ts';
 import { parseToastWeek, type ToastWeek } from '../parsers/toast-week.ts';
 import { parseFocusPayroll, type FocusPayroll } from '../parsers/focus-payroll.ts';
 import { laborFromPayroll, type LaborConfig, type PayrollLabor } from '../labor-payroll.ts';
+import { weeklyChecklist, type ChecklistRow } from '../weekly-checklist.ts';
 import { checkDailyChannels, dayList, type ChannelDay, type ChannelGrid } from '../daily-channels.ts';
 
 export type FileKind = 'doordash' | 'ubereats' | 'grubhub' | 'shift4' | 'sygma' | 'pfg' | 'focus' | 'focusDaily' | 'toast'
@@ -110,6 +112,8 @@ export interface StoreWeekData {
   olo: OloProviderDay[];
   /** Labor from the Focus payroll report for exactly this period. */
   labor?: PayrollLabor;
+  /** Weekly reports received or missing. */
+  checklist: ChecklistRow[];
 }
 
 export interface WeekIntake {
@@ -118,6 +122,22 @@ export interface WeekIntake {
   filesRead: { file: string; kind: FileKind; store?: string }[];
   stores: StoreWeekData[];
   flags: Flag[];
+  /** Rows of the inbox script's _received.csv files: when each report arrived and from whom. */
+  received: ReceivedFile[];
+}
+
+export interface ReceivedFile { received: string; from: string; subject: string; file: string }
+
+export function parseReceivedLog(text: string): ReceivedFile[] {
+  return csvRecords(text, ['received', 'from', 'subject', 'file']).map((r) => ({
+    received: r['received'] ?? '', from: r['from'] ?? '', subject: r['subject'] ?? '', file: r['file'] ?? '' }));
+}
+
+/** The store a parsed file belongs to, when its name doesn't say (payroll, Olo, ezCater...). */
+function fileStore(result: { data?: unknown }): string | undefined {
+  const d = result.data as { store?: string } | { store?: string }[] | undefined;
+  if (Array.isArray(d)) { const s = [...new Set(d.map((x) => x.store).filter(Boolean))]; return s.length === 1 ? s[0] : undefined; }
+  return d?.store;
 }
 
 const ORDER: Record<Severity, number> = { urgent: 0, important: 1, info: 2 };
@@ -141,10 +161,13 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate, op
   const oloStores = new Map<OloProviderDay, string>();
   const ezcater: EzcaterPayout[] = [];
   const payrolls: FocusPayroll[] = [];
+  const received: ReceivedFile[] = [];
   const monday = new Date(Date.parse(`${from}T00:00:00Z`)).getUTCDay() === 1;
 
   for (const path of await listFiles(dir)) {
     const file = basename(path);
+    // The AP inbox script's log of what arrived; read separately.
+    if (file === '_received.csv') { received.push(...parseReceivedLog(await readFile(path, 'utf8'))); continue; }
     const hit = classify(file);
     if (!hit) { flags.push({ severity: 'info', code: 'file_unknown', message: `Didn't recognize "${file}". Skipped.` }); continue; }
     const named = fileDate(file, from);
@@ -153,7 +176,7 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate, op
         message: `"${file}" is named for ${hit.store} but contains ${what} for ${store}.` });
     };
     try {
-      let result: { flags: Flag[] };
+      let result: { flags: Flag[]; data?: unknown };
       if (hit.kind === 'doordash' || hit.kind === 'grubhub' || hit.kind === 'ubereats') {
         const text = await readFile(path, 'utf8');
         const r = hit.kind === 'doordash' ? parseDoorDash(text) : hit.kind === 'grubhub' ? parseGrubhub(text) : parseUberEats(text, named, hit.store);
@@ -213,7 +236,7 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate, op
         result = r;
       }
       flags.push(...result.flags);
-      filesRead.push({ file, kind: hit.kind, store: hit.store });
+      filesRead.push({ file, kind: hit.kind, store: hit.store ?? fileStore(result) });
     } catch (err) {
       flags.push({ severity: 'urgent', code: 'file_unreadable', store: hit.store,
         message: `Couldn't read "${file}": ${(err as Error).message}` });
@@ -259,14 +282,17 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate, op
     if (labor) flags.push(...labor.flags);
     const posDay = exact(focusDaily, s.code);
     if (card && posDay) flags.push(...checkCardVsPos(s.code, from, to, posDay.cardCents, deposits));
-    const expected = [...(s.brands.includes('CSC') ? ['Sygma'] : []), ...(s.brands.includes('WP') ? ['PFG'] : [])];
-    for (const vendor of expected) {
-      const named = filesRead.some((f) => f.kind === vendor.toLowerCase() && f.store === s.code);
-      if (!named) flags.push({ severity: 'important', code: 'invoice_file_missing', store: s.code,
-        message: `${s.code}: no ${vendor} food cost file for ${shortDate(from)} to ${shortDate(to)}.` });
-    }
-    if (!thisYear && !exact(focusDaily, s.code)) flags.push({ severity: 'important', code: 'focus_missing', store: s.code,
-      message: `${s.code}: no Focus net sales for ${shortDate(from)} to ${shortDate(to)}.` });
+    const file = (kind: FileKind) => filesRead.some((f) => f.kind === kind && f.store === s.code);
+    const list = weeklyChecklist(s, from, to, {
+      'Focus sales report': !!thisYear || !!exact(focusDaily, s.code),
+      'Toast sales report': !!exact(toast, s.code) || toastWeeks.some((t) => t.store === s.code && t.from === from && t.to === to),
+      'Sygma invoices': file('sygma') || inv('Sygma').length > 0,
+      'PFG invoices': file('pfg') || inv('PFG').length > 0,
+      'Shift4 deposits': hasCardFile,
+      'Olo orders': file('olo'),
+      'Focus payroll': !!payroll,
+    });
+    flags.push(...list.flags);
     return {
       store: s.code, name: s.name, brands: s.brands,
       focusCents: thisYear?.myFocusCents, focusLastYearCents: ly?.myFocusCents,
@@ -281,10 +307,11 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate, op
       ezcater: ezcater.filter((e) => e.store === s.code && inRange(e.sentOn, from, to)),
       olo: olo.filter((p) => oloStores.get(p) === s.code && inRange(p.date, from, to)),
       labor,
+      checklist: list.rows,
       foodPaidOutCents: (() => { const f = exact(focusDaily, s.code); return f ? focusFoodPaidOutCents(f) : undefined; })(),
     };
   });
 
   flags.sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || (a.store ?? '').localeCompare(b.store ?? ''));
-  return { from, to, filesRead, stores, flags };
+  return { from, to, filesRead, stores, flags, received };
 }
