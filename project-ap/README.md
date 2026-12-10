@@ -108,3 +108,9 @@ File names start with the store code: BT Bartow, TB Turnbull, HB Howard Beach, S
 
 ## Tests
 Tests use made-up files with the same layout as the real reports (`tests/fixtures/`). No real store or customer data is stored here.
+
+## AP inbox (Gmail)
+`gmail/ap-inbox.gs` is a free Google Apps Script for the AP inbox. Every hour it saves new report attachments
+(CSV, Excel, PDF) to Google Drive under `Project AP - Reports/<Monday of the week>/`, logs each file in that week's
+`_received.csv`, and labels the email `AP/Saved`. Install steps are at the top of the file. Tested with fake
+Gmail/Drive in `tests/gmail-script.test.ts`.
