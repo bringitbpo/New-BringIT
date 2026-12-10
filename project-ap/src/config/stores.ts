@@ -24,8 +24,9 @@ export interface StoreConfig {
 }
 
 /** Channels a store should have numbers for every day. */
+/** Channels checked day by day. ezCater is left out: catering orders are occasional and its report is by payout date. */
 export function channelsFor(store: StoreConfig): Channel[] {
-  return ['Focus', 'Shift4', ...(store.brands.includes('WP') ? ['Toast' as Channel] : []), ...ONLINE];
+  return ['Focus', 'Shift4', ...(store.brands.includes('WP') ? ['Toast' as Channel] : []), ...ONLINE.filter((c) => c !== 'EZCater')];
 }
 
 export const STORES: StoreConfig[] = [

@@ -35,7 +35,7 @@ export function draftStoreWeek(s: StoreWeekData, from: ISODate, to: ISODate, ext
     week: daysBetween(from, to) === 6 && new Date(parseDate(from)).getUTCDay() === 1 ? isoWeek(from) : 0, fromLabel: us(from), toLabel: us(to), store: s.name,
     sales: {
       focusCents: need(s.focusDaily?.netSalesCents ?? s.focusCents, 'Focus net sales'),
-      toastCents: wp ? need(s.toast?.netSalesCents ?? extras.toastCents, 'Toast net sales') : 0,
+      toastCents: wp ? need(s.toast?.netSalesCents ?? s.toastWeek?.netSalesCents ?? extras.toastCents, 'Toast net sales') : 0,
     },
     lastYear: {
       focusCents: need(s.focusLastYearCents, 'Last year Focus net sales'),
@@ -47,7 +47,7 @@ export function draftStoreWeek(s: StoreWeekData, from: ISODate, to: ISODate, ext
       sygmaCents: s.sygmaInvoices.length ? s.sygmaCents : need(undefined, 'Sygma invoices'),
       pfgCents: wp ? (s.pfgInvoices.length ? s.pfgCents : need(undefined, 'PFG invoices')) : 0,
     },
-    laborCents: need(extras.laborCents, 'Labor cost'),
+    laborCents: need(s.labor?.laborCents ?? extras.laborCents, 'Labor cost'),
   };
   const result = calcStoreWeek(input);
   return { input, result, missing, text: formatStoreWeek(input, result) };

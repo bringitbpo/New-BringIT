@@ -7,7 +7,7 @@ import { basename, join } from 'node:path';
 import { type ISODate, eachDay, inRange, shortDate } from '../dates.ts';
 import { type Cents, sumCents } from '../money.ts';
 import type { Flag, Severity } from '../flags.ts';
-import { STORES } from '../config/stores.ts';
+import { STORES, storeByCode, storeByNumber } from '../config/stores.ts';
 import { pdfLines } from '../ingest/pdf.ts';
 import { parseDoorDash } from '../parsers/doordash.ts';
 import { parseUberEats } from '../parsers/ubereats.ts';
@@ -20,17 +20,28 @@ import type { PlatformDay } from '../parsers/types.ts';
 import { parseFocusDaily, type FocusDaily } from '../parsers/focus-daily.ts';
 import { parseToastSummary, type ToastSummary } from '../parsers/toast-summary.ts';
 import { checkFocusDaily, checkToastSummary, focusFoodPaidOutCents } from '../pos-checks.ts';
-import { checkThirdParty, type PlatformTotal } from '../third-party.ts';
+import { checkOloVsPlatforms, checkThirdParty, type PlatformTotal } from '../third-party.ts';
 import { checkCardDeposits, checkCardVsPos } from '../card-deposits.ts';
+import { parseOlo, type OloProviderDay } from '../parsers/olo.ts';
+import { parseEzcater, type EzcaterPayout } from '../parsers/ezcater.ts';
+import { parseToastWeek, type ToastWeek } from '../parsers/toast-week.ts';
+import { parseFocusPayroll, type FocusPayroll } from '../parsers/focus-payroll.ts';
+import { laborFromPayroll, type EmployeeTypes, type PayrollLabor } from '../labor-payroll.ts';
 import { checkDailyChannels, dayList, type ChannelDay, type ChannelGrid } from '../daily-channels.ts';
 
-export type FileKind = 'doordash' | 'ubereats' | 'grubhub' | 'shift4' | 'sygma' | 'pfg' | 'focus' | 'focusDaily' | 'toast';
+export type FileKind = 'doordash' | 'ubereats' | 'grubhub' | 'shift4' | 'sygma' | 'pfg' | 'focus' | 'focusDaily' | 'toast'
+  | 'toastWeek' | 'olo' | 'ezcater' | 'payroll';
 
 const PATTERNS: [FileKind, RegExp][] = [
   ['doordash', /^([A-Z]{2})_DD_SALES_REPORT/i],
   ['ubereats', /^([A-Z]{2})_UE_SALES_REPORT/i],
   ['grubhub', /^([A-Z]{2})_GH_SALES_REPORT/i],
   ['shift4', /^([A-Z]{2})_SHIFT4_DEPOSIT_REPORT/i],
+  ['shift4', /^Shift4_([A-Z]{2})_/i],
+  ['toastWeek', /^TOAST_((?:WTZ)?S-?\d+|[A-Z]{2})_SALES_REPORT/i],
+  ['olo', /^OLO_([A-Z]{2})_/i],
+  ['ezcater', /^ezCater_Financial_Report/i],
+  ['payroll', /^FOCUS_.*payroll/i],
   ['sygma', /^([A-Z]{2})_SYGMA_Food_Cost/i],
   ['pfg', /^([A-Z]{2})_PFG_Food_Cost/i],
   ['focus', /Net_Sales_By_Concept/i],
@@ -42,7 +53,11 @@ const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', '
 export function classify(name: string): { kind: FileKind; store?: string } | undefined {
   for (const [kind, re] of PATTERNS) {
     const m = name.match(re);
-    if (m) return { kind, store: kind === 'focus' ? undefined : m[1].toUpperCase() };
+    if (!m) continue;
+    if (!m[1]) return { kind, store: undefined };
+    // Toast weekly files are named by the Wetzel's store ID (WTZS-937); look up the store code.
+    const id = m[1].toUpperCase();
+    return { kind, store: /^[A-Z]{2}$/.test(id) ? id : storeByNumber(id.replace(/^WTZ/, ''))?.code ?? id };
   }
   return undefined;
 }
@@ -87,6 +102,14 @@ export interface StoreWeekData {
   toast?: ToastSummary;
   /** Food paid-outs (Groceries, Pickup Cash) from the Focus daily report. */
   foodPaidOutCents?: Cents;
+  /** Toast weekly sales report (per day) for this Monday-to-Sunday week. */
+  toastWeek?: ToastWeek;
+  /** ezCater payouts sent during the period. */
+  ezcater: EzcaterPayout[];
+  /** Olo orders by provider and day (website, app and third parties). */
+  olo: OloProviderDay[];
+  /** Labor from the Focus payroll report for exactly this period. */
+  labor?: PayrollLabor;
 }
 
 export interface WeekIntake {
@@ -99,7 +122,12 @@ export interface WeekIntake {
 
 const ORDER: Record<Severity, number> = { urgent: 0, important: 1, info: 2 };
 
-export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): Promise<WeekIntake> {
+export interface WeekFolderOptions {
+  /** Cash or payroll, per store and employee name (data/employees.json). */
+  employeeTypes?: EmployeeTypes;
+}
+
+export async function readWeekFolder(dir: string, from: ISODate, to: ISODate, options: WeekFolderOptions = {}): Promise<WeekIntake> {
   const flags: Flag[] = [];
   const filesRead: WeekIntake['filesRead'] = [];
   const platformDays: PlatformDay[] = [];
@@ -108,6 +136,12 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
   const focus: FocusSales[] = [];
   const focusDaily: FocusDaily[] = [];
   const toast: ToastSummary[] = [];
+  const toastWeeks: ToastWeek[] = [];
+  const olo: OloProviderDay[] = [];
+  const oloStores = new Map<OloProviderDay, string>();
+  const ezcater: EzcaterPayout[] = [];
+  const payrolls: FocusPayroll[] = [];
+  const monday = new Date(Date.parse(`${from}T00:00:00Z`)).getUTCDay() === 1;
 
   for (const path of await listFiles(dir)) {
     const file = basename(path);
@@ -133,7 +167,9 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
       } else if (hit.kind === 'shift4') {
         const r = parseShift4(await readFile(path));
         r.data.forEach((d) => mismatch(d.store, 'card deposits'));
-        deposits.push(...r.data);
+        // The same batch can arrive in two files (a daily and a weekly export). Keep it once.
+        const seen = new Set(deposits.map((d) => `${d.merchantId}|${d.reference}|${d.cents}`));
+        deposits.push(...r.data.filter((d) => !seen.has(`${d.merchantId}|${d.reference}|${d.cents}`)));
         result = r;
       } else if (hit.kind === 'sygma') {
         const r = parseSygma(await readFile(path));
@@ -151,6 +187,25 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
         mismatch(r.data.store, hit.kind === 'focusDaily' ? 'Focus sales' : 'Toast sales');
         if (hit.kind === 'focusDaily') { focusDaily.push(r.data as FocusDaily); flags.push(...checkFocusDaily(r.data as FocusDaily)); }
         else { toast.push(r.data as ToastSummary); flags.push(...checkToastSummary(r.data as ToastSummary)); }
+        result = r;
+      } else if (hit.kind === 'toastWeek') {
+        if (!monday) throw new Error(`Toast weekly reports need a week that starts on Monday (got ${from}).`);
+        const r = parseToastWeek(await readFile(path), from, hit.store && storeByCode(hit.store) ? hit.store : undefined);
+        toastWeeks.push(r.data);
+        result = r;
+      } else if (hit.kind === 'olo') {
+        const r = parseOlo(await readFile(path));
+        mismatch(r.data.store, 'Olo orders');
+        platformDays.push(...r.data.days);
+        for (const p of r.data.providers) { olo.push(p); if (r.data.store) oloStores.set(p, r.data.store); }
+        result = r;
+      } else if (hit.kind === 'ezcater') {
+        const r = parseEzcater(await readFile(path));
+        ezcater.push(...r.data);
+        result = r;
+      } else if (hit.kind === 'payroll') {
+        const r = parseFocusPayroll(await readFile(path));
+        payrolls.push(r.data);
         result = r;
       } else {
         const r = parseFocusNetSales((await pdfLines(path)).flat());
@@ -172,7 +227,7 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
   const exact = <T extends { store?: string; from: ISODate; to: ISODate }>(list: T[], store: string) =>
     list.find((x) => x.store === store && x.from === from && x.to === to);
   for (const s of STORES) {
-    for (const [label, list] of [['Focus', focusDaily], ['Toast', toast]] as const) {
+    for (const [label, list] of [['Focus', focusDaily], ['Toast', toast], ['Payroll', payrolls]] as const) {
       for (const x of list.filter((y) => y.store === s.code && !(y.from === from && y.to === to))) {
         flags.push({ severity: 'important', code: 'pos_period_mismatch', store: s.code,
           message: `${s.code}: ${label} report covers ${dayList(eachDay(x.from, x.to))}, not ${dayList(eachDay(from, to))}. It wasn't used in the report; run it for the same dates.` });
@@ -183,6 +238,7 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
   const channelDays: ChannelDay[] = [
     ...focusDaily.filter((f) => f.store).map((f) => ({ store: f.store!, channel: 'Focus' as const, date: f.from, to: f.to, cents: f.netSalesCents })),
     ...toast.filter((t) => t.store).map((t) => ({ store: t.store!, channel: 'Toast' as const, date: t.from, to: t.to, cents: t.netSalesCents })),
+    ...toastWeeks.filter((t) => t.store).flatMap((t) => t.days.map((d) => ({ store: t.store!, channel: 'Toast' as const, date: d.date, cents: d.netSalesCents }))),
     ...platformDays.filter((d) => d.store && d.date).map((d) => ({ store: d.store!, channel: d.platform, date: d.date!, cents: d.salesCents })),
     ...deposits.filter((d) => d.store).map((d) => ({ store: d.store!, channel: 'Shift4' as const, date: d.batchDate, cents: d.cents })),
   ];
@@ -196,6 +252,11 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
     const hasCardFile = filesRead.some((f) => f.kind === 'shift4' && f.store === s.code);
     const card = hasCardFile ? checkCardDeposits(s.code, from, to, deposits) : undefined;
     if (card) flags.push(...card.flags);
+    flags.push(...checkOloVsPlatforms(s.code, olo.filter((p) => oloStores.get(p) === s.code && inRange(p.date, from, to)),
+      platformDays.filter((d) => d.store === s.code)));
+    const payroll = exact(payrolls, s.code);
+    const labor = payroll ? laborFromPayroll(payroll, options.employeeTypes) : undefined;
+    if (labor) flags.push(...labor.flags);
     const posDay = exact(focusDaily, s.code);
     if (card && posDay) flags.push(...checkCardVsPos(s.code, from, to, posDay.cardCents, deposits));
     const expected = [...(s.brands.includes('CSC') ? ['Sygma'] : []), ...(s.brands.includes('WP') ? ['PFG'] : [])];
@@ -216,6 +277,10 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate): P
       channels: daily.grid,
       focusDaily: exact(focusDaily, s.code),
       toast: exact(toast, s.code),
+      toastWeek: toastWeeks.find((t) => t.store === s.code && t.from === from && t.to === to),
+      ezcater: ezcater.filter((e) => e.store === s.code && inRange(e.sentOn, from, to)),
+      olo: olo.filter((p) => oloStores.get(p) === s.code && inRange(p.date, from, to)),
+      labor,
       foodPaidOutCents: (() => { const f = exact(focusDaily, s.code); return f ? focusFoodPaidOutCents(f) : undefined; })(),
     };
   });

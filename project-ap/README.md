@@ -29,6 +29,22 @@ Numbers that were missing that week are left out of the comparison.
 Add `--brief` for AP's briefing: a short summary written to be read out loud, urgent items first, each with what
 to do next (`src/briefing.ts`). Focus card sales are also checked against the week's Shift4 batches.
 
+### More reports AP reads
+| File | What AP uses it for |
+|---|---|
+| `OLO_<store>_..._Itemized_Orders.xlsx` | Website and app orders (the Olo channel) per day. Its Uber, DoorDash and Grubhub orders are checked against each platform report for the same day. |
+| `ezCater_Financial_Report_....xlsx` | ezCater payouts by payout date: orders, food total, fees, payout math. Not in the daily grid (catering is occasional). |
+| `TOAST_WTZS-<id>_SALES_REPORT_....xlsx` | Wetzel's net sales per day for a Monday-to-Sunday week. "Prior period" is the week before, not last year. |
+| `FOCUS_..._payrollreport.xlsx` | Labor cost (`src/labor-payroll.ts`). Employee ID numbers in the report are never read. |
+| `Shift4_<store>_..._deposits.xls` | Same as the Shift4 deposit report. A batch sent in two files is counted once. |
+
+**Labor needs a cash/payroll list** at `data/employees.json` (not committed; names exactly as Focus prints them):
+```json
+{ "BT": { "Doe, Jane": "payroll", "Roe, Sam": "cash" } }
+```
+Cash employees: hours x own rate, no overtime premium. Payroll employees: Focus pay (with its overtime) plus 1 hour at
+their own rate for each day over 10 hours at NY stores. Employees not on the list use Focus pay and are flagged.
+
 ## How it works
 1. **Read** each file (`src/ingest/`): CSV, Excel (.xls files that are really .xlsx), PDF via pdftotext.
 2. **Parse** each report type (`src/parsers/`). A changed layout stops with an error; AP never guesses.

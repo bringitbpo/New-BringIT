@@ -6,6 +6,7 @@ import { type Cents, formatCents, sumCents } from './money.ts';
 import { type ISODate, shortDate } from './dates.ts';
 import type { Flag } from './flags.ts';
 import type { Brand, Platform, PlatformDay } from './parsers/types.ts';
+import type { OloProviderDay } from './parsers/olo.ts';
 
 export interface PosPlatformSales { store: string; platform: Platform; brand?: Brand; date: ISODate; cents: Cents }
 
@@ -73,4 +74,37 @@ export function checkThirdParty(days: PlatformDay[], pos: PosPlatformSales[] = [
       message: `${p.store}, ${p.platform} ${shortDate(p.date)}: platform shows ${formatCents(platformSales)} but POS recorded ${formatCents(p.cents)} (${formatCents(Math.abs(gap))} ${gap > 0 ? 'missing from POS' : 'more in POS'}).` });
   }
   return { totals: [...totals.values()], flags };
+}
+
+const OLO_PROVIDER: Partial<Record<Platform, RegExp>> = { DoorDash: /^doordash/i, 'Uber Eats': /^uber/i, Grubhub: /^grubhub/i };
+
+/** Third-party orders also reach the POS through Olo. For each day a platform report covers, its sales should match
+ *  Olo's orders from that platform. A gap means an order on one side only: cancelled, refunded, or never rung in. */
+export function checkOloVsPlatforms(store: string, olo: OloProviderDay[], days: PlatformDay[], options: { toleranceCents?: Cents } = {}): Flag[] {
+  const tol = options.toleranceCents ?? 100;
+  if (!olo.length) return [];
+  const oloDates = new Set(olo.map((p) => p.date));
+  const flags: Flag[] = [];
+  const key = new Map<string, PlatformDay[]>();
+  for (const d of days) {
+    const re = OLO_PROVIDER[d.platform];
+    if (!re || !d.date || d.store !== store || !oloDates.has(d.date)) continue;
+    const k = `${d.platform}|${d.date}`;
+    key.set(k, [...(key.get(k) ?? []), d]);
+  }
+  for (const [k, list] of key) {
+    const [platform, date] = k.split('|') as [Platform, ISODate];
+    const re = OLO_PROVIDER[platform]!;
+    const fromOlo = olo.filter((p) => p.date === date && re.test(p.provider));
+    const oloCents = sumCents(fromOlo.map((p) => p.subtotalCents));
+    const oloOrders = fromOlo.reduce((a, p) => a + p.orders, 0);
+    const repCents = sumCents(list.map((d) => d.salesCents));
+    const repOrders = list.every((d) => d.orders !== undefined) ? list.reduce((a, d) => a + (d.orders ?? 0), 0) : undefined;
+    const gap = repCents - oloCents;
+    if (Math.abs(gap) <= tol && (repOrders === undefined || repOrders === oloOrders)) continue;
+    const ord = (n: number | undefined) => (n === undefined ? '' : ` (${n} order${n === 1 ? '' : 's'})`);
+    flags.push({ severity: 'important', code: 'olo_platform_mismatch', store,
+      message: `${store}, ${platform} ${shortDate(date)}: platform report ${formatCents(repCents)}${ord(repOrders)} but Olo shows ${formatCents(oloCents)}${ord(oloOrders)}, a ${formatCents(Math.abs(gap))} gap. Check for a cancelled, refunded or missing order.` });
+  }
+  return flags.sort((a, b) => a.message.localeCompare(b.message));
 }

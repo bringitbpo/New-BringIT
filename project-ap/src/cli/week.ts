@@ -1,11 +1,14 @@
 // Usage: npm run week -- <folder> --from 2026-11-30 [--to 2026-12-06] [--report] [--save] [--memory file]
 // --report also prints each store's weekly report draft and what it still needs.
+// --employees <file> is the cash/payroll list (default data/employees.json).
 // --brief prints AP's spoken-style briefing with what to do for each item.
 // --save stores each store's results in AP memory (default data/ap-memory.json) and compares with past weeks.
 // Reads the week's reports and prints what AP found per store, then every flag.
 
 import { readWeekFolder } from '../intake/week-folder.ts';
 import { addDays } from '../dates.ts';
+import { readFile } from 'node:fs/promises';
+import type { EmployeeTypes } from '../labor-payroll.ts';
 import { formatCents } from '../money.ts';
 import { draftStoreWeek } from '../weekly-draft.ts';
 import { buildBriefing } from '../briefing.ts';
@@ -14,7 +17,7 @@ import { loadMemory, remember, saveMemory, weekRecord, weekTrends } from '../mem
 
 const args = process.argv.slice(2);
 const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
-const valued = new Set(['--from', '--to', '--memory']);
+const valued = new Set(['--from', '--to', '--memory', '--employees']);
 const dir = args.find((a, i) => !a.startsWith('--') && !valued.has(args[i - 1]));
 const from = opt('from');
 if (!dir || !from) {
@@ -22,7 +25,9 @@ if (!dir || !from) {
   process.exit(1);
 }
 const to = opt('to') ?? addDays(from, 6);
-const week = await readWeekFolder(dir, from, to);
+const typesFile = opt('employees') ?? 'data/employees.json';
+const employeeTypes = await readFile(typesFile, 'utf8').then((t) => JSON.parse(t) as EmployeeTypes, () => undefined);
+const week = await readWeekFolder(dir, from, to, { employeeTypes });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : word.endsWith('ch') ? 'es' : 's'}`;
 const money = (c: number | undefined) => (c === undefined ? 'missing' : formatCents(c));
 
@@ -38,6 +43,14 @@ for (const s of week.stores) {
       p.netPayoutCents !== undefined ? `payout ${formatCents(p.netPayoutCents)}, fees ${p.feePct}%` : ''].filter(Boolean).join(', ');
     console.log(`  ${`${p.platform} ${p.brand}`.padEnd(18)}${formatCents(p.salesCents)}  (${extra}; ${p.days.length ? p.days.join(', ') : 'date from file name'})`);
   }
+  if (s.toastWeek) console.log(`  Toast (weekly)    ${formatCents(s.toastWeek.netSalesCents)}  (week before ${formatCents(s.toastWeek.priorWeekNetSalesCents)})`);
+  for (const e of s.ezcater) console.log(`  ezCater payout    ${formatCents(e.totalDueCents)} on ${e.sentOn}  (${plural(e.orders, 'order')}, food ${formatCents(e.foodCents)}, fees ${formatCents(-e.feesCents)})`);
+  if (s.olo.length) {
+    const by = new Map<string, [number, number]>();
+    for (const p of s.olo) { const c = by.get(p.provider) ?? [0, 0]; by.set(p.provider, [c[0] + p.orders, c[1] + p.subtotalCents]); }
+    console.log(`  Olo orders        ${[...by].map(([k, [n, c]]) => `${k} ${n} (${formatCents(c)})`).join(', ')}`);
+  }
+  if (s.labor) console.log(`  Labor (payroll)   ${formatCents(s.labor.laborCents)}  (${s.labor.lines.length} employees, ${(s.labor.lines.reduce((a, l) => a + l.minutes, 0) / 60).toFixed(2)} hours)`);
   const g = s.channels;
   const mark = { ok: '✓', missing: '·', zero: '0', negative: '−' } as const;
   console.log(`  Daily channels    ${g.days.map((d) => d.slice(8)).join(' ')}`);

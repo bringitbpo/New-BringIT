@@ -61,8 +61,11 @@ export function checkDailyChannels(store: StoreConfig, from: ISODate, to: ISODat
         return 'negative';
       }
       if (total === 0) {
-        once(`${channel}|${span}|zero`, { severity: 'important', code: 'channel_zero', store: store.code,
-          message: `${store.code}, ${channel} ${span}: $0.00 sales. Was the store closed or the channel down?` });
+        // A day with no website orders is common; for Olo it is a note, not an alarm.
+        once(`${channel}|${span}|zero`, channel === 'Olo'
+          ? { severity: 'info', code: 'channel_zero', store: store.code, message: `${store.code}, Olo ${span}: no website or app orders.` }
+          : { severity: 'important', code: 'channel_zero', store: store.code,
+            message: `${store.code}, ${channel} ${span}: $0.00 sales. Was the store closed or the channel down?` });
         return 'zero';
       }
       return 'ok';
