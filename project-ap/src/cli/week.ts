@@ -1,6 +1,6 @@
 // Usage: npm run week -- <folder> --from 2026-11-30 [--to 2026-12-06] [--report] [--save] [--memory file]
 // --report also prints each store's weekly report draft and what it still needs.
-// --employees <file> is the cash/payroll list (default data/employees.json).
+// --labor <file> is the staff list: cash/payroll, rates, flat managers, Extra (default data/labor.json).
 // --brief prints AP's spoken-style briefing with what to do for each item.
 // --save stores each store's results in AP memory (default data/ap-memory.json) and compares with past weeks.
 // Reads the week's reports and prints what AP found per store, then every flag.
@@ -8,7 +8,7 @@
 import { readWeekFolder } from '../intake/week-folder.ts';
 import { addDays } from '../dates.ts';
 import { readFile } from 'node:fs/promises';
-import type { EmployeeTypes } from '../labor-payroll.ts';
+import { laborDetail, type LaborConfig } from '../labor-payroll.ts';
 import { formatCents } from '../money.ts';
 import { draftStoreWeek } from '../weekly-draft.ts';
 import { buildBriefing } from '../briefing.ts';
@@ -17,7 +17,7 @@ import { loadMemory, remember, saveMemory, weekRecord, weekTrends } from '../mem
 
 const args = process.argv.slice(2);
 const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
-const valued = new Set(['--from', '--to', '--memory', '--employees']);
+const valued = new Set(['--from', '--to', '--memory', '--labor']);
 const dir = args.find((a, i) => !a.startsWith('--') && !valued.has(args[i - 1]));
 const from = opt('from');
 if (!dir || !from) {
@@ -25,9 +25,9 @@ if (!dir || !from) {
   process.exit(1);
 }
 const to = opt('to') ?? addDays(from, 6);
-const typesFile = opt('employees') ?? 'data/employees.json';
-const employeeTypes = await readFile(typesFile, 'utf8').then((t) => JSON.parse(t) as EmployeeTypes, () => undefined);
-const week = await readWeekFolder(dir, from, to, { employeeTypes });
+const laborFile = opt('labor') ?? 'data/labor.json';
+const labor = await readFile(laborFile, 'utf8').then((t) => JSON.parse(t) as LaborConfig, () => undefined);
+const week = await readWeekFolder(dir, from, to, { labor });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : word.endsWith('ch') ? 'es' : 's'}`;
 const money = (c: number | undefined) => (c === undefined ? 'missing' : formatCents(c));
 
@@ -50,7 +50,7 @@ for (const s of week.stores) {
     for (const p of s.olo) { const c = by.get(p.provider) ?? [0, 0]; by.set(p.provider, [c[0] + p.orders, c[1] + p.subtotalCents]); }
     console.log(`  Olo orders        ${[...by].map(([k, [n, c]]) => `${k} ${n} (${formatCents(c)})`).join(', ')}`);
   }
-  if (s.labor) console.log(`  Labor (payroll)   ${formatCents(s.labor.laborCents)}  (${s.labor.lines.length} employees, ${(s.labor.lines.reduce((a, l) => a + l.minutes, 0) / 60).toFixed(2)} hours)`);
+  if (s.labor) console.log(`  Labor (payroll)   ${formatCents(s.labor.laborCents)}  (${s.labor.lines.length} lines, ${(s.labor.lines.reduce((a, l) => a + l.centiHours, 0) / 100).toFixed(2)} hours)`);
   const g = s.channels;
   const mark = { ok: '✓', missing: '·', zero: '0', negative: '−' } as const;
   console.log(`  Daily channels    ${g.days.map((d) => d.slice(8)).join(' ')}`);
@@ -64,8 +64,9 @@ for (const f of week.flags) console.log(`  [${f.severity}] ${f.message}`);
 if (args.includes('--report')) {
   for (const s of week.stores) {
     const d = draftStoreWeek(s, from, to);
-    if (d.result.netSalesCents === 0 && d.input.foodCost.sygmaCents === 0 && d.input.foodCost.pfgCents === 0) continue;
+    if (d.result.netSalesCents === 0 && d.input.foodCost.sygmaCents === 0 && d.input.foodCost.pfgCents === 0 && !s.labor) continue;
     console.log(`\n${'-'.repeat(50)}\n${d.text}`);
+    if (s.labor) console.log(`\nLabor detail:\n  ${laborDetail(s.labor).join('\n  ')}`);
     if (d.missing.length) console.log(`\nStill needed: ${d.missing.join(', ')}`);
   }
 }

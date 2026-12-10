@@ -26,7 +26,7 @@ import { parseOlo, type OloProviderDay } from '../parsers/olo.ts';
 import { parseEzcater, type EzcaterPayout } from '../parsers/ezcater.ts';
 import { parseToastWeek, type ToastWeek } from '../parsers/toast-week.ts';
 import { parseFocusPayroll, type FocusPayroll } from '../parsers/focus-payroll.ts';
-import { laborFromPayroll, type EmployeeTypes, type PayrollLabor } from '../labor-payroll.ts';
+import { laborFromPayroll, type LaborConfig, type PayrollLabor } from '../labor-payroll.ts';
 import { checkDailyChannels, dayList, type ChannelDay, type ChannelGrid } from '../daily-channels.ts';
 
 export type FileKind = 'doordash' | 'ubereats' | 'grubhub' | 'shift4' | 'sygma' | 'pfg' | 'focus' | 'focusDaily' | 'toast'
@@ -123,8 +123,8 @@ export interface WeekIntake {
 const ORDER: Record<Severity, number> = { urgent: 0, important: 1, info: 2 };
 
 export interface WeekFolderOptions {
-  /** Cash or payroll, per store and employee name (data/employees.json). */
-  employeeTypes?: EmployeeTypes;
+  /** Names, cash/payroll, rates, flat managers and Extra per store (data/labor.json). */
+  labor?: LaborConfig;
 }
 
 export async function readWeekFolder(dir: string, from: ISODate, to: ISODate, options: WeekFolderOptions = {}): Promise<WeekIntake> {
@@ -255,7 +255,7 @@ export async function readWeekFolder(dir: string, from: ISODate, to: ISODate, op
     flags.push(...checkOloVsPlatforms(s.code, olo.filter((p) => oloStores.get(p) === s.code && inRange(p.date, from, to)),
       platformDays.filter((d) => d.store === s.code)));
     const payroll = exact(payrolls, s.code);
-    const labor = payroll ? laborFromPayroll(payroll, options.employeeTypes) : undefined;
+    const labor = payroll ? laborFromPayroll(payroll, options.labor) : undefined;
     if (labor) flags.push(...labor.flags);
     const posDay = exact(focusDaily, s.code);
     if (card && posDay) flags.push(...checkCardVsPos(s.code, from, to, posDay.cardCents, deposits));

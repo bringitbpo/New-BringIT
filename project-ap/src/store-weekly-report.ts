@@ -28,7 +28,10 @@ export interface StoreWeekInput {
     /** PFG invoices, full total: items + tax + deposits + fuel + minimum-order fees. */
     pfgCents: Cents;
   };
+  /** Total labor, including the Extra line when there is one. */
   laborCents: Cents;
+  /** The store's "Extra" labor line (part of laborCents). Labor % is also shown without it. */
+  laborExtraCents?: Cents;
 }
 
 export interface StoreWeekResult {
@@ -43,6 +46,8 @@ export interface StoreWeekResult {
   totalFoodCostCents: Cents;
   foodCostPct: number | null;
   laborPct: number | null;
+  /** Labor % without the Extra line; null when there is no Extra. */
+  laborPctWithoutExtra?: number | null;
 }
 
 /** Percent rounded to 2 decimals; null when dividing by zero. */
@@ -66,6 +71,7 @@ export function calcStoreWeek(i: StoreWeekInput): StoreWeekResult {
     totalFoodCostCents,
     foodCostPct: pct(totalFoodCostCents, netSalesCents),
     laborPct: pct(i.laborCents, netSalesCents),
+    ...(i.laborExtraCents ? { laborPctWithoutExtra: pct(i.laborCents - i.laborExtraCents, netSalesCents) } : {}),
   };
 }
 
@@ -103,5 +109,9 @@ export function formatStoreWeek(i: StoreWeekInput, r: StoreWeekResult = calcStor
     '',
     `Labor cost: ${formatCents(i.laborCents)}`,
     `Labor cost %: ${p(r.laborPct)}`,
+    ...(i.laborExtraCents ? [
+      `Labor cost without Extra: ${formatCents(i.laborCents - i.laborExtraCents)}`,
+      `Labor cost % without Extra: ${p(r.laborPctWithoutExtra ?? null)}`,
+    ] : []),
   ].join('\n');
 }

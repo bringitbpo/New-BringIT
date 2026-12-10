@@ -16,21 +16,21 @@ const COL = { name: 3, dateIn: 5, dateOut: 8, hours: 17, rate: 19, pay: 21, ot: 
 export interface PayrollShift {
   job: string;
   date: ISODate;
-  /** Minutes worked. */
-  minutes: number;
+  /** Hours worked in hundredths, exactly as Focus prints them (7.25 h = 725). */
+  centiHours: number;
   rateCents: Cents;
   payCents: Cents;
   /** Overtime code from Focus: W weekly, D daily, B double time, 6/7 consecutive day. Undefined for regular time. */
   overtime?: string;
   /** The part of this shift Focus counted as overtime (its split line), when there is one. */
-  overtimeMinutes?: number;
+  overtimeCentiHours?: number;
   overtimePayCents?: Cents;
 }
 
 export interface PayrollEmployee {
   name: string;
   shifts: PayrollShift[];
-  minutes: number;
+  centiHours: number;
   payCents: Cents;
 }
 
@@ -39,12 +39,12 @@ export interface FocusPayroll {
   from: ISODate;
   to: ISODate;
   employees: PayrollEmployee[];
-  minutes: number;
+  centiHours: number;
   payCents: Cents;
 }
 
 const str = (v: CellValue | undefined) => String(v ?? '').trim();
-const minutes = (v: CellValue | undefined) => Math.round(Number(v ?? 0) * 60);
+const hours = (v: CellValue | undefined) => Math.round(Number(v ?? 0) * 100);
 
 export function parseFocusPayroll(file: Buffer): ParseResult<FocusPayroll> {
   const sheet = readXlsx(file)[0];
@@ -64,13 +64,13 @@ export function parseFocusPayroll(file: Buffer): ParseResult<FocusPayroll> {
 
   const employees: PayrollEmployee[] = [];
   let cur: PayrollEmployee | undefined;
-  let grand: { minutes: number; payCents: Cents } | undefined;
+  let grand: { centiHours: number; payCents: Cents } | undefined;
   // Focus prints an overtime split line just above the shift it belongs to.
-  let pendingOt: { minutes: number; payCents: Cents } | undefined;
+  let pendingOt: { centiHours: number; payCents: Cents } | undefined;
   for (const r of rows) {
     const label = str(r[COL.name]);
     const dateIn = r[COL.dateIn];
-    if (/^Grand Totals/i.test(label)) { grand = { minutes: minutes(r[COL.hours]), payCents: cellCents(r[COL.totalPay]) }; continue; }
+    if (/^Grand Totals/i.test(label)) { grand = { centiHours: hours(r[COL.hours]), payCents: cellCents(r[COL.totalPay]) }; continue; }
     if (/^Totals /i.test(label) && cur) {
       const reported = cellCents(r[COL.totalPay]);
       const sum = sumCents(cur.shifts.map((s) => s.payCents));
@@ -78,27 +78,29 @@ export function parseFocusPayroll(file: Buffer): ParseResult<FocusPayroll> {
       if (reported !== sum && reported !== withOt) flags.push({ severity: 'important', code: 'total_mismatch', store,
         message: `${store ?? 'Focus'} payroll: ${cur.name}'s shifts add up to ${formatCents(sum)} but the total says ${formatCents(reported)}.` });
       cur.payCents = reported;
-      cur.minutes = minutes(r[COL.hours]);
+      cur.centiHours = hours(r[COL.hours]);
       continue;
     }
-    if (/ID1:/.test(str(dateIn))) { cur = { name: label, shifts: [], minutes: 0, payCents: 0 }; employees.push(cur); continue; }
+    if (/ID1:/.test(str(dateIn))) { cur = { name: label, shifts: [], centiHours: 0, payCents: 0 }; employees.push(cur); continue; }
     if (!cur) continue;
     const ot = str(r[COL.ot]).replace(/^-/, '') || undefined;
     if (typeof dateIn === 'number' && label) {
-      cur.shifts.push({ job: label, date: excelDate(dateIn), minutes: minutes(r[COL.hours]), rateCents: cellCents(r[COL.rate]),
-        payCents: cellCents(r[COL.pay]), overtime: ot, overtimeMinutes: pendingOt?.minutes, overtimePayCents: pendingOt?.payCents });
+      cur.shifts.push({ job: label, date: excelDate(dateIn), centiHours: hours(r[COL.hours]), rateCents: cellCents(r[COL.rate]),
+        payCents: cellCents(r[COL.pay]), overtime: ot, overtimeCentiHours: pendingOt?.centiHours, overtimePayCents: pendingOt?.payCents });
       pendingOt = undefined;
     } else if (!label && ot && r[COL.hours] !== null && r[COL.hours] !== '') {
-      pendingOt = { minutes: minutes(r[COL.hours]), payCents: cellCents(r[COL.pay]) };
+      pendingOt = { centiHours: hours(r[COL.hours]), payCents: cellCents(r[COL.pay]) };
     }
   }
-  const people = employees.filter((e) => !e.shifts.every((s) => /online order/i.test(s.job)));
+  // Focus prints a name with no last name as ", First"; keep just the name.
+  for (const e of employees) e.name = e.name.replace(/^,\s*/, '').trim();
+  const people = employees.filter((e) => !e.shifts.every((s) => /online order/i.test(s.job)) && !/^order, online$/i.test(e.name));
   const payCents = sumCents(people.map((e) => e.payCents));
   if (grand && grand.payCents !== sumCents(employees.map((e) => e.payCents))) flags.push({ severity: 'important', code: 'total_mismatch', store,
     message: `${store ?? 'Focus'} payroll: employees add up to ${formatCents(sumCents(employees.map((e) => e.payCents)))} but Grand Totals say ${formatCents(grand.payCents)}.` });
   return {
     data: { store, from: iso(period[1], period[2], period[3]), to: iso(period[4], period[5], period[6]), employees: people,
-      minutes: people.reduce((a, e) => a + e.minutes, 0), payCents },
+      centiHours: people.reduce((a, e) => a + e.centiHours, 0), payCents },
     flags,
   };
 }

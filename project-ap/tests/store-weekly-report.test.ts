@@ -39,3 +39,11 @@ test('with last year sales, diff % is shown with a sign', () => {
   assert.ok(text.includes('Diff in $: +$4,110.86'));
   assert.ok(text.includes('Diff in %: +41.11%'));
 });
+
+test('labor with an Extra line is also shown without it', () => {
+  const i = { week: 49, fromLabel: '11/30/2026', toLabel: '12/06/26', store: 'Test', sales: { focusCents: 10_000_00, toastCents: 0 },
+    lastYear: { focusCents: 0, toastCents: 0 }, foodCost: { cashCents: 0, peanutsCents: 0, sygmaCents: 0, pfgCents: 0 },
+    laborCents: 3_000_00, laborExtraCents: 500_00 };
+  const text = formatStoreWeek(i);
+  assert.match(text, /Labor cost: \$3,000\.00\nLabor cost %: 30\.00%\nLabor cost without Extra: \$2,500\.00\nLabor cost % without Extra: 25\.00%$/);
+});

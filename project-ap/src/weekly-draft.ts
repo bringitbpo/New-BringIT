@@ -48,7 +48,9 @@ export function draftStoreWeek(s: StoreWeekData, from: ISODate, to: ISODate, ext
       pfgCents: wp ? (s.pfgInvoices.length ? s.pfgCents : need(undefined, 'PFG invoices')) : 0,
     },
     laborCents: need(s.labor?.laborCents ?? extras.laborCents, 'Labor cost'),
+    laborExtraCents: s.labor?.extraCents || undefined,
   };
+  if (s.labor?.toConfirm.length) missing.push(`Labor: confirm ${s.labor.toConfirm.join('; ')}`);
   const result = calcStoreWeek(input);
   return { input, result, missing, text: formatStoreWeek(input, result) };
 }

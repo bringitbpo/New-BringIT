@@ -38,12 +38,21 @@ to do next (`src/briefing.ts`). Focus card sales are also checked against the we
 | `FOCUS_..._payrollreport.xlsx` | Labor cost (`src/labor-payroll.ts`). Employee ID numbers in the report are never read. |
 | `Shift4_<store>_..._deposits.xls` | Same as the Shift4 deposit report. A batch sent in two files is counted once. |
 
-**Labor needs a cash/payroll list** at `data/employees.json` (not committed; names exactly as Focus prints them):
+**Labor needs the staff list** at `data/labor.json` (not committed: it holds names and pay rates). Per store:
 ```json
-{ "BT": { "Doe, Jane": "payroll", "Roe, Sam": "cash" } }
+{ "BT": {
+    "employees": [{ "name": "Doe, Jane", "type": "payroll", "rateCents": 1700, "aliases": ["Jane D."] },
+                  { "name": "Roe, Sam", "type": "cash", "rateCents": 1900, "otAtStraightRate": false }],
+    "flatManagers": [{ "name": "Boss, Ann", "weeklyCents": 110000 }],
+    "exclude": ["Name To Leave Out"],
+    "extra": { "label": "Extra", "cents": 50000 },
+    "fallback": { "type": "payroll", "rateCents": 1700 } } }
 ```
-Cash employees: hours x own rate, no overtime premium. Payroll employees: Focus pay (with its overtime) plus 1 hour at
-their own rate for each day over 10 hours at NY stores. Employees not on the list use Focus pay and are flagged.
+Focus gives the hours; pay comes from the list. Payroll: up to 40 h x rate, over 40 h x rate x 1.5 (x 1 when
+`otAtStraightRate`). Cash: all hours x rate. NY stores: each day over 10.00 hours adds 1 hour at the person's rate
+(cash and payroll). Flat managers: weekly pay every week, hours ignored. Extra is added on top, and labor % is also
+shown without it. Names match regardless of capitals and word order. A name not on the list is priced with
+`fallback` as "possible pay", flagged, and listed under "Still needed" until confirmed.
 
 ## How it works
 1. **Read** each file (`src/ingest/`): CSV, Excel (.xls files that are really .xlsx), PDF via pdftotext.

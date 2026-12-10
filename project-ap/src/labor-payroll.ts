@@ -1,8 +1,15 @@
-// Labor cost from the Focus payroll report, using the rules from our CEO:
-// - Overtime comes from the report. Payroll employees keep Focus's overtime pay.
-// - Cash employees get their own rate for every hour, with no overtime premium.
-// - Payroll employees at NY stores get 1 extra hour at their own rate for each day over 10 hours (not overtime).
-// Which employees are cash or payroll comes from a list kept outside the code (data/employees.json).
+// Labor cost from the Focus payroll report, using our CEO's rules. AP uses Focus only for the hours; pay is worked out
+// from each person's rate on the store's list:
+// - Payroll: regular hours (up to 40 a week) x rate, plus hours over 40 x rate x 1.5 (or x 1 for people marked
+//   "overtime at straight rate").
+// - Cash: all hours x rate, no overtime premium.
+// - 10-hour rule (NY stores): each day with MORE than 10.00 hours worked adds 1 hour at the person's own rate, as its
+//   own line. Cash and payroll alike; not flat managers.
+// - Flat (salaried) managers: their weekly pay, every week, whatever their hours.
+// - The store's "Extra" line is added on top; labor % is also shown without it.
+// - Each person's pay is rounded to the cent, then the rows are added.
+// - Never assume: a name not on the list gets a "possible pay" and AP asks.
+// The list (names and rates) is kept outside the code, in data/labor.json.
 
 import { type Cents, formatCents, sumCents } from './money.ts';
 import { shortDate, type ISODate } from './dates.ts';
@@ -11,73 +18,161 @@ import { storeByCode } from './config/stores.ts';
 import type { FocusPayroll, PayrollEmployee } from './parsers/focus-payroll.ts';
 
 export type PayType = 'cash' | 'payroll';
-/** Per store code, employee name exactly as Focus prints it -> pay type. */
-export type EmployeeTypes = Record<string, Record<string, PayType>>;
+
+export interface LaborPerson {
+  /** Name as Focus prints it ("Last, First"), or the list spelling if not seen in Focus yet. */
+  name: string;
+  aliases?: string[];
+  type: PayType;
+  rateCents: Cents;
+  /** Overtime hours paid at the normal rate instead of 1.5x. */
+  otAtStraightRate?: boolean;
+}
+
+export interface FlatManager { name: string; aliases?: string[]; weeklyCents: Cents }
+
+export interface LaborStoreConfig {
+  employees: LaborPerson[];
+  flatManagers?: FlatManager[];
+  /** Names left out of labor even if they have hours. */
+  exclude?: string[];
+  /** A fixed weekly amount added as its own line (e.g. "Extra"). */
+  extra?: { label: string; cents: Cents };
+  /** For a name not on the list: the type and rate to show as "possible pay" while AP asks. */
+  fallback?: { type: PayType; rateCents?: Cents };
+}
+
+export type LaborConfig = Record<string, LaborStoreConfig>;
 
 export interface LaborLine {
   name: string;
-  type?: PayType;
-  minutes: number;
+  kind: PayType | 'flat' | 'unknown';
+  /** List name it was matched to, when different from the Focus name. */
+  matchedAs?: string;
+  centiHours: number;
   rateCents: Cents;
-  reportPayCents: Cents;
-  extraHourCents: Cents;
+  regularCents: Cents;
+  overtimeCentiHours: number;
+  overtimeCents: Cents;
+  tenHourDays: ISODate[];
+  tenHourCents: Cents;
   costCents: Cents;
-  longDays: ISODate[];
 }
 
 export interface PayrollLabor {
   store?: string;
+  /** Everything, including the Extra line. */
   laborCents: Cents;
+  extraCents: Cents;
   lines: LaborLine[];
+  /** Names that need our CEO's answer before the labor number is final. */
+  toConfirm: string[];
   flags: Flag[];
 }
 
-const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+const WEEK = 4000; // 40.00 hours
+const TEN = 1000; // 10.00 hours
 
-/** The employee's own (regular) rate: the most common rate on their non-overtime shifts. */
-function baseRate(e: PayrollEmployee): Cents {
-  const counts = new Map<Cents, number>();
-  for (const s of e.shifts) if (!s.overtime && s.rateCents > 0) counts.set(s.rateCents, (counts.get(s.rateCents) ?? 0) + s.minutes);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+const tokens = (s: string) => s.toLowerCase().replace(/[.,()]/g, ' ').split(/\s+/).filter(Boolean).sort();
+const sameName = (a: string, b: string) => {
+  const x = tokens(a), y = tokens(b);
+  return x.length > 0 && x.join(' ') === y.join(' ');
+};
+const names = (p: { name: string; aliases?: string[] }) => [p.name, ...(p.aliases ?? [])];
+const find = <T extends { name: string; aliases?: string[] }>(list: T[] | undefined, name: string) =>
+  list?.find((p) => names(p).some((n) => sameName(n, name)));
+
+function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+/** Names on the list that look like this one (a shared or near-identical word). For questions only, never to pay. */
+function lookAlikes(name: string, cfg: LaborStoreConfig): string[] {
+  const mine = tokens(name).filter((t) => t.length > 2);
+  const close = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && editDistance(a, b) <= 2);
+  return [...cfg.employees, ...(cfg.flatManagers ?? [])]
+    .filter((p) => names(p).some((n) => tokens(n).some((t) => mine.some((m) => close(m, t)))))
+    .map((p) => ('type' in p ? `${p.name} (${p.type} ${formatCents(p.rateCents)})` : `${p.name} (flat manager)`));
 }
 
-export function laborFromPayroll(p: FocusPayroll, types: EmployeeTypes = {}, options: { extraHourAfterMinutes?: number } = {}): PayrollLabor {
-  const after = options.extraHourAfterMinutes ?? 600;
+function hourly(e: PayrollEmployee, type: PayType, rate: Cents, straightOt: boolean, tenHourRule: boolean) {
+  const perDay = new Map<ISODate, number>();
+  for (const s of e.shifts) perDay.set(s.date, (perDay.get(s.date) ?? 0) + s.centiHours);
+  const tenHourDays = tenHourRule ? [...perDay].filter(([, h]) => h > TEN).map(([d]) => d).sort() : [];
+  const total = e.centiHours;
+  const ot = type === 'payroll' ? Math.max(0, total - WEEK) : 0;
+  const regularCents = Math.round(((total - ot) * rate) / 100);
+  const overtimeCents = Math.round((ot * rate * (straightOt ? 1 : 1.5)) / 100);
+  const tenHourCents = tenHourDays.length * rate;
+  return { centiHours: total, rateCents: rate, regularCents, overtimeCentiHours: ot, overtimeCents, tenHourDays, tenHourCents,
+    costCents: regularCents + overtimeCents + tenHourCents };
+}
+
+export function laborFromPayroll(p: FocusPayroll, config: LaborConfig = {}): PayrollLabor {
   const store = p.store;
-  const ny = store ? storeByCode(store)?.state === 'NY' : false;
-  const known = new Map(Object.entries(types[store ?? ''] ?? {}).map(([n, t]) => [norm(n), t]));
-  const flags: Flag[] = [];
-  const unknown: string[] = [];
-  const salaried: string[] = [];
-  const lines: LaborLine[] = p.employees.map((e) => {
-    const type = known.get(norm(e.name));
-    const rate = baseRate(e);
-    const perDay = new Map<ISODate, number>();
-    for (const s of e.shifts) perDay.set(s.date, (perDay.get(s.date) ?? 0) + s.minutes);
-    const longDays = [...perDay.entries()].filter(([, m]) => m > after).map(([d]) => d).sort();
-    let cost = e.payCents;
-    let extra = 0;
-    if (rate === 0) salaried.push(e.name);
-    if (type === 'cash') cost = Math.round((e.minutes * rate) / 60);
-    if (type === 'payroll' && ny) { extra = longDays.length * rate; cost = e.payCents + extra; }
-    if (!type) unknown.push(e.name);
-    return { name: e.name, type, minutes: e.minutes, rateCents: rate, reportPayCents: e.payCents, extraHourCents: extra, costCents: cost, longDays };
-  });
+  const cfg: LaborStoreConfig = config[store ?? ''] ?? { employees: [] };
+  const tenHourRule = store ? storeByCode(store)?.state === 'NY' : false;
   const label = `${store ?? 'Payroll'}, ${shortDate(p.from)}–${shortDate(p.to)}`;
-  if (unknown.length) flags.push({ severity: 'important', code: 'labor_type_unknown', store,
-    message: `${label}: ${unknown.length} employee${unknown.length === 1 ? '' : 's'} not on the cash/payroll list (${unknown.join('; ')}). AP used Focus pay for them; overtime and the 10-hour rule may be off.` });
-  if (salaried.length) flags.push({ severity: 'important', code: 'labor_no_rate', store,
-    message: `${label}: no hourly rate in Focus for ${salaried.join('; ')}. Their pay is not in the labor cost. Add it if they are paid weekly.` });
-  for (const l of lines.filter((x) => x.longDays.length && x.type !== 'cash' && ny)) {
-    const days = l.longDays.map(shortDate).join(', ');
+  const flags: Flag[] = [];
+  const toConfirm: string[] = [];
+  const lines: LaborLine[] = [];
+  const zero = { centiHours: 0, rateCents: 0, regularCents: 0, overtimeCentiHours: 0, overtimeCents: 0, tenHourDays: [], tenHourCents: 0 };
+
+  if (!config[store ?? '']) flags.push({ severity: 'important', code: 'labor_no_list', store,
+    message: `${label}: no cash/payroll list for this store. Every employee below needs confirming.` });
+
+  const flatSeen = new Set<FlatManager>();
+  for (const e of p.employees) {
+    if ((cfg.exclude ?? []).some((x) => sameName(x, e.name) || (tokens(e.name).length >= 2 && tokens(e.name).every((t) => tokens(x).includes(t))))) continue;
+    const flat = find(cfg.flatManagers, e.name);
+    if (flat) { flatSeen.add(flat); continue; }
+    const person = find(cfg.employees, e.name);
+    if (person) {
+      const h = hourly(e, person.type, person.rateCents, !!person.otAtStraightRate, tenHourRule);
+      lines.push({ name: e.name, kind: person.type, matchedAs: person.name === e.name ? undefined : person.name, ...h });
+      continue;
+    }
+    // Not on the list: show what they would cost and ask.
+    const fbType = cfg.fallback?.type ?? 'payroll';
+    const rate = cfg.fallback?.rateCents ?? (e.shifts.find((s) => !s.overtime && s.rateCents > 0)?.rateCents ?? 0);
+    const h = hourly(e, fbType, rate, false, tenHourRule);
+    lines.push({ name: e.name, kind: 'unknown', ...h });
+    toConfirm.push(e.name);
+    const like = lookAlikes(e.name, cfg);
+    flags.push({ severity: 'important', code: 'labor_unknown_employee', store,
+      message: `${label}: "${e.name}" (${(h.centiHours / 100).toFixed(2)} hours) is not on the list. Possible pay ${formatCents(h.costCents)} as ${fbType} at ${rate ? formatCents(rate) : 'no rate'}/hour.${like.length ? ` Is this ${like.join(' or ')}?` : ''} Please confirm.` });
+  }
+  for (const m of cfg.flatManagers ?? []) {
+    lines.push({ name: m.name, kind: 'flat', ...zero, costCents: m.weeklyCents });
+  }
+  const extraCents = cfg.extra?.cents ?? 0;
+
+  for (const l of lines.filter((x) => x.tenHourDays.length && x.kind !== 'unknown')) {
     flags.push({ severity: 'info', code: 'labor_extra_hour', store,
-      message: l.type === 'payroll'
-        ? `${label}: ${l.name} worked over 10 hours on ${days}. Added ${formatCents(l.extraHourCents)} (1 extra hour per day).`
-        : `${label}: ${l.name} worked over 10 hours on ${days}. If payroll, add 1 hour per day (${formatCents(l.rateCents * l.longDays.length)}).` });
+      message: `${label}: ${l.name} worked over 10 hours on ${l.tenHourDays.map(shortDate).join(', ')}. Added ${formatCents(l.tenHourCents)} (1 hour per day).` });
   }
-  for (const l of lines.filter((x) => x.type === 'cash' && x.costCents !== x.reportPayCents)) {
-    flags.push({ severity: 'info', code: 'labor_cash_overtime', store,
-      message: `${label}: ${l.name} is paid cash, so no overtime premium. Labor uses ${formatCents(l.costCents)} instead of Focus's ${formatCents(l.reportPayCents)}.` });
+  for (const l of lines.filter((x) => x.overtimeCentiHours > 0 && x.kind !== 'unknown')) {
+    flags.push({ severity: 'info', code: 'labor_overtime', store,
+      message: `${label}: ${l.name} has ${(l.overtimeCentiHours / 100).toFixed(2)} overtime hours, ${formatCents(l.overtimeCents)}.` });
   }
-  return { store, laborCents: sumCents(lines.map((l) => l.costCents)), lines, flags };
+  const laborCents = sumCents(lines.map((l) => l.costCents)) + extraCents;
+  return { store, laborCents, extraCents, lines, toConfirm, flags };
+}
+
+/** One line per person, for the report detail. */
+export function laborDetail(l: PayrollLabor, extraLabel = 'Extra'): string[] {
+  const out = l.lines.map((x) => {
+    const h = (x.centiHours / 100).toFixed(2);
+    const parts = x.kind === 'flat' ? ['flat weekly pay'] : [`${h} h x ${formatCents(x.rateCents)}`,
+      ...(x.overtimeCentiHours ? [`OT ${(x.overtimeCentiHours / 100).toFixed(2)} h ${formatCents(x.overtimeCents)}`] : []),
+      ...(x.tenHourDays.length ? [`10-hour ${formatCents(x.tenHourCents)}`] : [])];
+    return `${x.name} (${x.kind === 'unknown' ? 'NOT ON LIST' : x.kind}): ${formatCents(x.costCents)}  [${parts.join(', ')}]`;
+  });
+  if (l.extraCents) out.push(`${extraLabel}: ${formatCents(l.extraCents)}`);
+  out.push(`Total: ${formatCents(l.laborCents)}`);
+  return out;
 }
