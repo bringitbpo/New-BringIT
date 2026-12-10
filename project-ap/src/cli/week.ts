@@ -12,12 +12,13 @@ import { laborDetail, type LaborConfig } from '../labor-payroll.ts';
 import { formatCents } from '../money.ts';
 import { draftStoreWeek } from '../weekly-draft.ts';
 import { buildBriefing } from '../briefing.ts';
+import { billAlerts, billsOf, type BillBook } from '../bills.ts';
 import { shortDate } from '../dates.ts';
 import { loadMemory, remember, saveMemory, weekRecord, weekTrends } from '../memory.ts';
 
 const args = process.argv.slice(2);
 const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
-const valued = new Set(['--from', '--to', '--memory', '--labor']);
+const valued = new Set(['--from', '--to', '--memory', '--labor', '--bills']);
 const dir = args.find((a, i) => !a.startsWith('--') && !valued.has(args[i - 1]));
 const from = opt('from');
 if (!dir || !from) {
@@ -91,6 +92,9 @@ if (args.includes('--save')) {
 }
 
 if (args.includes('--brief')) {
+  // Bill reminders for today join the briefing when data/bills.json exists.
+  const book = await readFile(opt('bills') ?? 'data/bills.json', 'utf8').then((t) => JSON.parse(t) as BillBook, () => undefined);
+  if (book) week.flags.push(...billAlerts(billsOf(book), book.payments ?? [], new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())));
   console.log(`\n${'-'.repeat(50)}\nAP briefing\n`);
   console.log(buildBriefing(`Week of ${shortDate(from)} to ${shortDate(to)}`, week.flags).spoken);
 }

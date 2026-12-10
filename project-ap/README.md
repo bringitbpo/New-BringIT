@@ -114,3 +114,14 @@ Tests use made-up files with the same layout as the real reports (`tests/fixture
 (CSV, Excel, PDF) to Google Drive under `Project AP - Reports/<Monday of the week>/`, logs each file in that week's
 `_received.csv`, and labels the email `AP/Saved`. Install steps are at the top of the file. Tested with fake
 Gmail/Drive in `tests/gmail-script.test.ts`.
+
+## Bills
+Your recurring bills go in `data/bills.json` (copy `bills.example.json`). For each: `id`, `name`, `store` (optional),
+`frequency` (weekly, monthly, yearly), `dueDay` (weekly: 0 = Sunday; monthly/yearly: day of month), `dueMonth`
+(yearly), and `amountCents` for a fixed amount or `lastAmountCents` for a bill that changes.
+```bash
+npm run bills                                              # reminders + next 30 days
+npm run bills -- --paid insurance-bt 2026-12-16 412.50     # record a payment
+```
+AP reminds 4 and 2 days before each due date and on the day, flags a bill with no payment 3 days after it was due,
+and adds the reminders to the `--brief` briefing. A changing bill remembers its last payment as the next estimate.

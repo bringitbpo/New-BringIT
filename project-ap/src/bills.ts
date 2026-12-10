@@ -108,3 +108,41 @@ export function billAlerts(bills: Bill[], payments: Payment[], today: ISODate, o
   }
   return flags;
 }
+
+export interface UpcomingBill { bill: Bill; due: ISODate; paid: boolean; amount: string }
+
+/** Every bill due from `today` through `today + days`, soonest first, marked paid or not. */
+export function upcomingBills(bills: Bill[], payments: Payment[], today: ISODate, days = 30, options: BillOptions = {}): UpcomingBill[] {
+  const grace = options.graceDays ?? 3;
+  const end = addDays(today, days);
+  const out: UpcomingBill[] = [];
+  for (const bill of bills) {
+    for (let due = nextDueDate(bill, today); due <= end; due = nextDueDate(bill, addDays(due, 1))) {
+      out.push({ bill, due, paid: !!isPaid(bill, due, payments, grace), amount: amountText(bill) });
+    }
+  }
+  return out.sort((a, b) => a.due.localeCompare(b.due) || a.bill.name.localeCompare(b.bill.name));
+}
+
+export interface BillBook {
+  bills: Bill[];
+  payments: Payment[];
+  /** Day AP started tracking. Bills without their own trackFrom are never flagged unpaid before it. */
+  startedOn?: ISODate;
+}
+
+/** Bills with the book's start date applied where a bill has none. */
+export function billsOf(book: BillBook): Bill[] {
+  return book.bills.map((b) => (b.trackFrom || !book.startedOn ? b : { ...b, trackFrom: book.startedOn }));
+}
+
+/** Records a payment. A changing bill (no fixed amount) remembers it as its last amount, for the next estimate. */
+export function recordPayment(book: BillBook, billId: string, date: ISODate, cents: Cents): BillBook {
+  const bill = book.bills.find((b) => b.id === billId);
+  if (!bill) throw new Error(`No bill with id "${billId}". Bills: ${book.bills.map((b) => b.id).join(', ')}`);
+  return {
+    ...book,
+    bills: book.bills.map((b) => (b.id === billId && b.amountCents === undefined ? { ...b, lastAmountCents: cents } : b)),
+    payments: [...book.payments, { billId, date, cents }],
+  };
+}

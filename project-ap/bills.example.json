@@ -1,0 +1,11 @@
+{
+  "bills": [
+    { "id": "insurance-bt", "name": "Insurance", "store": "BT", "frequency": "monthly", "dueDay": 16, "amountCents": 41250, "remindDaysBefore": [4, 2] },
+    { "id": "rent-tb", "name": "Rent", "store": "TB", "frequency": "monthly", "dueDay": 1, "amountCents": 650000 },
+    { "id": "electric-hb", "name": "Electric (Con Ed)", "store": "HB", "frequency": "monthly", "dueDay": 20, "lastAmountCents": 89000 },
+    { "id": "payroll-service", "name": "Payroll service", "frequency": "weekly", "dueDay": 5, "amountCents": 7500 },
+    { "id": "pos-license", "name": "POS license", "frequency": "yearly", "dueMonth": 3, "dueDay": 15, "amountCents": 120000 }
+  ],
+  "payments": [],
+  "startedOn": "2026-12-12"
+}

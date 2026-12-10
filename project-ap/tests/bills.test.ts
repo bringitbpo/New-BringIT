@@ -51,3 +51,19 @@ test('without a tracking start date, a missed earlier month is flagged', () => {
   const bill: Bill = { id: 'ins', name: 'Insurance', frequency: 'monthly', dueDay: 16, amountCents: 45000 };
   assert.ok(billAlerts([bill], [], '2026-12-12').some((f) => f.code === 'bill_unpaid'));
 });
+
+test('upcoming bills for the next N days, and recording a payment', async () => {
+  const { upcomingBills, recordPayment } = await import('../src/bills.ts');
+  const book = { bills: [
+    { id: 'ins', name: 'Insurance', frequency: 'monthly' as const, dueDay: 16, amountCents: 412_50 },
+    { id: 'elec', name: 'Electric', frequency: 'monthly' as const, dueDay: 20, lastAmountCents: 890_00 },
+    { id: 'svc', name: 'Service', frequency: 'weekly' as const, dueDay: 5, amountCents: 75_00 },
+  ], payments: [] };
+  const up = upcomingBills(book.bills, book.payments, '2026-12-12', 10);
+  assert.deepEqual(up.map((u) => [u.due, u.bill.id, u.paid]), [['2026-12-16', 'ins', false], ['2026-12-18', 'svc', false], ['2026-12-20', 'elec', false]]);
+  const after = recordPayment(recordPayment(book, 'ins', '2026-12-15', 412_50), 'elec', '2026-12-19', 905_12);
+  const up2 = upcomingBills(after.bills, after.payments, '2026-12-12', 10);
+  assert.deepEqual(up2.map((u) => u.paid), [true, false, true]);
+  assert.equal(after.bills.find((b) => b.id === 'elec')!.lastAmountCents, 905_12);
+  assert.throws(() => recordPayment(book, 'nope', '2026-12-15', 1), /No bill with id "nope"/);
+});
