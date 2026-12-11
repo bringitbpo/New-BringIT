@@ -125,3 +125,13 @@ npm run bills -- --paid insurance-bt 2026-12-16 412.50     # record a payment
 ```
 AP reminds 4 and 2 days before each due date and on the day, flags a bill with no payment 3 days after it was due,
 and adds the reminders to the `--brief` briefing. A changing bill remembers its last payment as the next estimate.
+
+## Reading from Google Drive
+`npm run week -- --drive --from 2026-11-30 --report` downloads `Project AP - Reports/2026-11-30/` from Drive into
+`data/weeks/2026-11-30/` and runs the weekly check on it (`src/drive/drive.ts`, read-only, no extra packages).
+
+One-time setup (free), signed in as the AP inbox:
+1. console.cloud.google.com > create a project "Project AP" > APIs & Services > Library > enable **Google Drive API**.
+2. IAM & Admin > Service Accounts > Create service account "ap-reader" (no roles needed).
+3. Open it > Keys > Add key > JSON. Save the file as `data/google-service-account.json` (never commit it).
+4. In Drive, share the **Project AP - Reports** folder with the service account's email, as **Viewer**.

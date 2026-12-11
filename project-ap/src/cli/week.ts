@@ -1,5 +1,7 @@
 // Usage: npm run week -- <folder> --from 2026-11-30 [--to 2026-12-06] [--report] [--save] [--memory file]
 // --report also prints each store's weekly report draft and what it still needs.
+// --drive downloads the week from Google Drive (Project AP - Reports/<from>/) into data/weeks/<from>/ first;
+//   the folder argument is then optional. Key file: data/google-service-account.json (--key <file>).
 // --labor <file> is the staff list: cash/payroll, rates, flat managers, Extra (default data/labor.json).
 // --brief prints AP's spoken-style briefing with what to do for each item.
 // --save stores each store's results in AP memory (default data/ap-memory.json) and compares with past weeks.
@@ -8,6 +10,7 @@
 import { readWeekFolder } from '../intake/week-folder.ts';
 import { addDays } from '../dates.ts';
 import { readFile } from 'node:fs/promises';
+import { downloadWeek, type ServiceAccount } from '../drive/drive.ts';
 import { laborDetail, type LaborConfig } from '../labor-payroll.ts';
 import { formatCents } from '../money.ts';
 import { draftStoreWeek } from '../weekly-draft.ts';
@@ -18,9 +21,10 @@ import { loadMemory, remember, saveMemory, weekRecord, weekTrends } from '../mem
 
 const args = process.argv.slice(2);
 const opt = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
-const valued = new Set(['--from', '--to', '--memory', '--labor', '--bills']);
-const dir = args.find((a, i) => !a.startsWith('--') && !valued.has(args[i - 1]));
+const valued = new Set(['--from', '--to', '--memory', '--labor', '--bills', '--key']);
+let dir = args.find((a, i) => !a.startsWith('--') && !valued.has(args[i - 1]));
 const from = opt('from');
+if (from && !dir && args.includes('--drive')) dir = `data/weeks/${from}`;
 if (!dir || !from) {
   console.error('Usage: npm run week -- <folder> --from YYYY-MM-DD [--to YYYY-MM-DD]');
   process.exit(1);
@@ -28,6 +32,15 @@ if (!dir || !from) {
 const to = opt('to') ?? addDays(from, 6);
 const laborFile = opt('labor') ?? 'data/labor.json';
 const labor = await readFile(laborFile, 'utf8').then((t) => JSON.parse(t) as LaborConfig, () => undefined);
+if (args.includes('--drive')) {
+  const keyFile = opt('key') ?? 'data/google-service-account.json';
+  const sa = await readFile(keyFile, 'utf8').then((t) => JSON.parse(t) as ServiceAccount, () => {
+    console.error(`No Google key file at ${keyFile}. See "Reading from Google Drive" in the README.`); process.exit(1);
+  });
+  const r = await downloadWeek(sa, from, dir);
+  if (!r.folderFound) { console.error(`No Drive folder for the week of ${from} yet.`); process.exit(1); }
+  console.log(`Drive: ${r.downloaded.length} downloaded, ${r.skipped.length} already here.`);
+}
 const week = await readWeekFolder(dir, from, to, { labor });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : word.endsWith('ch') ? 'es' : 's'}`;
 const money = (c: number | undefined) => (c === undefined ? 'missing' : formatCents(c));
